@@ -4,7 +4,7 @@
 //  - a per-IP rate limiter protects your AI quota
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "bonk-meadow",
+  "name": "aigame",
   "main": "src/worker.js",
   "compatibility_date": "2025-12-01",
   "assets": { "directory": "./public", "binding": "ASSETS" },
