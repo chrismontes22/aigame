@@ -638,6 +638,10 @@ It also follows the **scene** (`music.setScene()`, which switches on the next ba
 | finale | The good ending | 100 BPM, four-on-the-floor, claps, bells arpeggiating every chord, cymbal swells |
 | farewell | The bad ending | 66 BPM, no drums, long bass notes and a lonely, slightly detuned music box |
 
+**You can hear the heart meter.** Whenever a villager's `affinity_change` lands, a sound plays (`sfx.loveUp` /
+`sfx.loveDown` in `audio.js`): going up is a heartbeat *ba-dum* followed by a rising chime with one more note per
+point; going down is a little crack and a wobbly, muted-trombone *wah-wah* that slides lower for bigger drops.
+
 **Hurry-up layer.** In the last 10 seconds of a timed minigame (`music.setHurry()`), the band speeds up 14%,
 alarm blips tick on every beat, the hats go double time and a noise swell rises every two bars.
 

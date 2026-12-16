@@ -8,6 +8,7 @@
 //  - If the network or the model fails, canned lines keep the game going.
 import { state, addAffinity, remember, saveState } from './state.js';
 import { LOST_IDS } from './lost-data.js';
+import { sfx } from './audio.js';
 
 const SPEECH_RANGE = 11;
 const SIGHT_RANGE = 15;
@@ -224,6 +225,7 @@ export class Dialogue {
     ui.say(r.npc, r.say);
     if (r.affinity_change) {
       addAffinity(r.npc, r.affinity_change);
+      (r.affinity_change > 0 ? sfx.loveUp : sfx.loveDown)(Math.abs(r.affinity_change)); // you can hear the heart meter move
       ui.float(r.npc, (r.affinity_change > 0 ? '+' + r.affinity_change + ' ♥' : r.affinity_change + ' 💔'), r.affinity_change > 0 ? 'up' : 'down');
     }
     if (r.remember) {

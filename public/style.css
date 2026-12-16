@@ -80,20 +80,24 @@ body:not(.playing) #hud, body:not(.playing) #bubbles { display: none; }
 .q-title { font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
 .q-title.evil { color: var(--bad); }
 .chaos { font-size: 12.5px; margin-top: 3px; }
-#log-wrap { position: absolute; left: 12px; bottom: 12px; width: min(440px, 45vw); padding: 8px 10px; }
-#log { max-height: 170px; overflow-y: auto; font-size: 13.5px; line-height: 1.35; }
-#log .row { margin: 2px 0; }
+/* the chat log is the heart of the game: big, bold and easy to read */
+#log-wrap { position: absolute; left: 12px; bottom: 12px; width: min(560px, 48vw); padding: 10px 14px; }
+#log { max-height: min(270px, 40vh); overflow-y: auto; font-size: 16.5px; font-weight: 600; line-height: 1.42; color: var(--ink); }
+#log .row { margin: 4px 0; }
+#log .row b { font-weight: 800; }
+#log .row:last-child:not(.system) { animation: log-in 0.35s ease-out; }
+@keyframes log-in { from { opacity: 0; transform: translateY(6px); } }
 #log .row.biscuit b { color: var(--biscuit); }
 #log .row.mags b { color: var(--mags); }
 #log .row.quill b { color: var(--quill); }
 #log .row.player b { color: var(--player); }
-#log .row.system { opacity: 0.7; font-style: italic; }
-#log .row.overheard { opacity: 0.75; font-style: italic; }
+#log .row.system { opacity: 0.7; font-style: italic; font-weight: 500; font-size: 15px; }
+#log .row.overheard { opacity: 0.75; font-style: italic; font-weight: 500; }
 #log .row.notice { background: #fff3c4; padding: 4px 6px; border-radius: 6px; font-style: normal; opacity: 1; }
 #chat-form { display: none; margin-top: 6px; }
 #chat-form.open { display: block; }
-#chat-input { width: 100%; padding: 8px 10px; font: inherit; font-size: 15px; border: 3px solid var(--ink); border-radius: 10px; outline: none; background: #fff; }
-#hint { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); padding: 6px 14px; font-size: 13.5px; white-space: nowrap; }
+#chat-input { width: 100%; padding: 9px 11px; font: inherit; font-size: 16.5px; font-weight: 600; border: 3px solid var(--ink); border-radius: 10px; outline: none; background: #fff; }
+#hint { position: absolute; bottom: 64px; right: 12px; padding: 6px 14px; font-size: 13.5px; white-space: nowrap; } /* above the LLM status, clear of the chat log */
 #hint b { display: inline-block; min-width: 20px; padding: 0 5px; margin-right: 2px; text-align: center; border: 2px solid var(--ink); border-radius: 6px; background: #fff; font-size: 12px; }
 #llm-status { position: absolute; right: 12px; bottom: 12px; padding: 6px 12px; font-size: 12.5px; max-width: 280px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #llm-status .led { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; border: 2px solid var(--ink); background: var(--good); vertical-align: -1px; }
@@ -101,7 +105,7 @@ body:not(.playing) #hud, body:not(.playing) #bubbles { display: none; }
 #llm-status.fallback .led { background: #ff9f45; }
 #llm-status.offline .led { background: var(--bad); }
 @keyframes pulse { to { transform: scale(1.35); } }
-#toast { position: absolute; left: 50%; bottom: 64px; transform: translate(-50%, 20px); padding: 8px 16px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 14px; opacity: 0; transition: all 0.25s; pointer-events: none; }
+#toast { position: absolute; left: 50%; top: 78px; transform: translate(-50%, -14px); z-index: 5; padding: 8px 16px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 14px; opacity: 0; transition: all 0.25s; pointer-events: none; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---------- dev panel ---------- */

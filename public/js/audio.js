@@ -118,9 +118,64 @@ export const sfx = {
     tone({ type: 'sawtooth', f0: 147, dur: 1.7, vol: 0.07, delay });
     tone({ type: 'sine', f0: 49, dur: 1.8, vol: 0.2, delay });
   },
+  // a villager likes you more: a heartbeat "ba-dum", then a twinkly rising chime (more notes for bigger gains)
+  loveUp: (n = 1) => {
+    tone({ f0: 115, f1: 70, dur: 0.12, vol: 0.42 });
+    tone({ f0: 125, f1: 72, dur: 0.15, vol: 0.48, delay: 0.15 });
+    [1047, 1319, 1568, 2093, 2637].slice(0, 2 + Math.min(3, n)).forEach((f, i) => {
+      tone({ type: 'triangle', f0: f, dur: 0.4, vol: 0.12, delay: 0.32 + i * 0.075 });
+      tone({ f0: f * 2, dur: 0.18, vol: 0.035, delay: 0.32 + i * 0.075 });
+    });
+  },
+  // a villager likes you less: a little crack, then a sad, wobbly "wah-wah" slide down (longer for bigger drops)
+  loveDown: (n = 1) => {
+    noise({ dur: 0.07, vol: 0.28, freq: 2600, q: 2 });
+    sadSlide(Math.min(3, n) + 1);
+  },
   reveal: (good) =>
     (good ? [523, 659, 784, 1046, 1318] : [440, 349, 294, 220]).forEach((f, i) => tone({ type: 'triangle', f0: f, dur: good ? 0.9 : 1.3, vol: 0.13, delay: i * (good ? 0.09 : 0.22) })),
 };
+
+// A muted-trombone "wah" per note (a sawtooth through a sweeping low-pass, with vibrato), sliding down at the end.
+function sadSlide(count) {
+  if (!ctx || muted) return;
+  const notes = [415, 392, 370, 330].slice(0, count);
+  const step = 0.26;
+  const t0 = ctx.currentTime + 0.06;
+  const end = t0 + notes.length * step + 0.45;
+  const o = ctx.createOscillator();
+  o.type = 'sawtooth';
+  const f = ctx.createBiquadFilter();
+  f.type = 'lowpass';
+  f.Q.value = 3;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t0);
+  const lfo = ctx.createOscillator();
+  lfo.frequency.value = 6;
+  const depth = ctx.createGain();
+  depth.gain.value = 20;
+  lfo.connect(depth).connect(o.detune);
+  notes.forEach((fr, i) => {
+    const t = t0 + i * step;
+    o.frequency.setValueAtTime(fr, t);
+    f.frequency.setValueAtTime(450, t);
+    f.frequency.linearRampToValueAtTime(1400, t + 0.09);
+    f.frequency.linearRampToValueAtTime(650, t + step);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.12, t + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.05, t + step - 0.02);
+  });
+  const last = t0 + (notes.length - 1) * step;
+  o.frequency.setValueAtTime(notes[notes.length - 1], last + 0.12);
+  o.frequency.exponentialRampToValueAtTime(notes[notes.length - 1] * 0.82, end);
+  g.gain.setValueAtTime(0.09, last + 0.1);
+  g.gain.exponentialRampToValueAtTime(0.0001, end);
+  o.connect(f).connect(g).connect(sfxBus);
+  o.start(t0);
+  o.stop(end + 0.05);
+  lfo.start(t0);
+  lfo.stop(end + 0.05);
+}
 
 // Animal-crossing-style babble: one blip per syllable-ish chunk, in each villager's voice.
 export function babble(text, voice) {
