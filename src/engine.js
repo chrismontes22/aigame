@@ -4,10 +4,11 @@
 import { CHARACTERS, NPC_IDS, BANTER_FALLBACK, ENDING_FALLBACK } from './characters.js';
 import { EMOTIONS, ACTIONS, REACTION_SCHEMA, CONTEST_SCHEMA, BANTER_SCHEMA, ENDING_SCHEMA, buildReactionMessages, buildBanterMessages, buildEndingMessages } from './prompts.js';
 import { MINIGAMES, SABOTAGE, OUTCOMES } from '../public/js/minigame-data.js';
+import { cleanLook, describeChange } from '../public/js/look-data.js';
 import { cleanText, cleanName, screenSpeech, cleanSay, rejectSay, clampInt, pick, CARE_NOTICE } from './guardrails.js';
 import { chatJson, moderate, llmMode } from './llm.js';
 
-const EVENT_TYPES = new Set(['say', 'bonk', 'stomp', 'throw_hit', 'gift', 'wave', 'approach', 'water', 'trample', 'topple', 'take_muffin', 'eat', 'toss_pond', 'minigame', 'contest']);
+const EVENT_TYPES = new Set(['say', 'bonk', 'stomp', 'throw_hit', 'gift', 'wave', 'approach', 'water', 'trample', 'topple', 'take_muffin', 'eat', 'toss_pond', 'minigame', 'contest', 'outfit']);
 const has = (obj, key) => typeof key === 'string' && Object.hasOwn(obj, key);
 const ITEMS = new Set(['muffin', 'flower', 'cog', 'can']);
 const PLACES = new Set(['bakery', 'garden', 'workshop', 'plaza', 'pond', 'meadow']);
@@ -51,6 +52,7 @@ function normalizeNpcs(raw) {
       affinity: clampInt(s.affinity, -10, 10),
       place: PLACES.has(s.place) ? s.place : 'meadow',
       heard: !!s.heard,
+      facing: !!s.facing,
       memories: (Array.isArray(s.memories) ? s.memories : [])
         .slice(-6)
         .map((m) => cleanText(m, 100))
@@ -74,6 +76,21 @@ function normalizeTranscript(raw) {
       return text && !rejectSay(text) ? { who, text } : null;
     })
     .filter(Boolean);
+}
+
+// What the villagers can see of the player: enums and booleans only (prompts.js turns them into words).
+const POSES = new Set(['ground', 'air', 'high', 'water']);
+const MOVES = new Set(['still', 'walking', 'running']);
+export function normalizePc(p) {
+  p = p && typeof p === 'object' ? p : {};
+  return {
+    look: cleanLook(p.look),
+    holding: ITEMS.has(p.holding) ? p.holding : null,
+    boots: !!p.boots,
+    wet: !!p.wet,
+    pose: POSES.has(p.pose) ? p.pose : 'ground',
+    moving: MOVES.has(p.moving) ? p.moving : 'still',
+  };
 }
 
 function normalizeWorld(w) {
@@ -100,6 +117,11 @@ export function normalizeReact(body) {
         first: !!e.first,
         healed: clampInt(e.healed, 0, 40),
       };
+      if (e.type === 'outfit') {
+        ev.look = cleanLook(e.look);
+        ev.prev = cleanLook(e.prev);
+        if (!describeChange(ev.prev, ev.look).length) return null;
+      }
       if (e.type === 'minigame' || e.type === 'contest') {
         // minigames: only known ids, enums and numbers; the host is decided here, not by the client
         const g = has(MINIGAMES, e.game) ? MINIGAMES[e.game] : null;
@@ -123,6 +145,7 @@ export function normalizeReact(body) {
   const npcs = normalizeNpcs(body?.npcs);
   return {
     player: cleanName(body?.player?.name),
+    pc: normalizePc(body?.player),
     events,
     npcs,
     // the host of a minigame always hears how it went, wherever they're standing
@@ -137,6 +160,7 @@ export function normalizeBanter(body) {
   if (pair.length !== 2 || pair[0] === pair[1]) return null;
   return {
     player: cleanName(body?.player?.name),
+    pc: normalizePc(body?.player),
     pair,
     npcs: normalizeNpcs(body?.npcs),
     transcript: normalizeTranscript(body?.transcript),
@@ -262,6 +286,7 @@ function fallbackCategory(req, id) {
   if (evs.some((e) => isMean(e))) return 'witness';
   if (evs.some((e) => isKind(e) && mine(e))) return 'kind';
   if (evs.some((e) => e.type === 'approach')) return 'greet';
+  if (evs.some((e) => e.type === 'outfit')) return 'look';
   return 'chat';
 }
 
@@ -271,6 +296,7 @@ const FALLBACK_SHAPE = {
   witness: ['annoyed', 'shake_head', 0],
   kind: ['happy', 'jump', 1],
   greet: ['happy', 'nod', 0],
+  look: ['happy', 'nod', 0],
   chat: ['neutral', 'nod', 0],
 };
 
@@ -307,8 +333,8 @@ export async function reactAs(env, cfg, req, id, prior) {
         fallbackModels: cfg.fallbackModels,
         messages,
         schema: contest ? CONTEST_SCHEMA : REACTION_SCHEMA,
-        maxTokens: contest ? 200 : 180,
-        temperature: contest ? 0.5 : attempt === 0 ? 0.85 : 0.6, // judging runs cooler: steadier scores
+        maxTokens: contest ? 260 : 180,
+        temperature: contest ? 0.35 : attempt === 0 ? 0.85 : 0.6, // judging runs cooler: steadier scores
         timeoutMs: cfg.timeoutMs,
       });
     } catch (err) {
@@ -340,9 +366,12 @@ export async function reactAs(env, cfg, req, id, prior) {
       if (!scores) notes.push('output:missing-scores -> rating ' + rating);
       // flagged entries score low no matter what; a one- or two-word entry can't be a winner
       const words = (contest.text || '').split(/\s+/).filter(Boolean).length;
-      const cap = contest.blocked || contest.caution ? 1 : contest.injection ? 3 : words <= 2 ? 4 : 10;
+      // pasting the example the game shows you doesn't win either
+      const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const copied = norm(contest.text).length > 10 && norm(contest.text) === norm(MINIGAMES[contest.game].example);
+      const cap = contest.blocked || contest.caution ? 1 : copied || contest.injection ? 3 : words <= 2 ? 4 : 10;
       if (rating > cap) {
-        notes.push('rule:rating ' + rating + ' capped to ' + cap + (words <= 2 && cap === 4 ? ' (too short)' : ' (flagged entry)'));
+        notes.push('rule:rating ' + rating + ' capped to ' + cap + (copied ? ' (copied the example)' : words <= 2 && cap === 4 ? ' (too short)' : ' (flagged entry)'));
         rating = cap;
       }
       [lo, hi] = contestBounds(rating, contest);
@@ -353,7 +382,15 @@ export async function reactAs(env, cfg, req, id, prior) {
     let remember = cleanText(typeof d.remember === 'string' ? d.remember : '', 90);
     if (remember && rejectSay(remember)) remember = '';
     const out = { type: 'reaction', npc: id, say, emotion, action, affinity_change: delta, remember, fallback: false, ms: totalMs, notes, jsonMode: res.jsonMode, model: res.model };
-    if (contest) Object.assign(out, { rating, scores, outcome: contestOutcome(rating) });
+    if (contest) {
+      // the judge's tip: how to score higher next time (shown under the stars)
+      let tip = cleanSay(typeof d.tip === 'string' ? d.tip : '').slice(0, 160);
+      if (tip && rejectSay(tip)) {
+        notes.push('output:dropped-tip');
+        tip = '';
+      }
+      Object.assign(out, { rating, scores, outcome: contestOutcome(rating), tip });
+    }
     return out;
   }
   notes.push('fallback:canned-line');
@@ -484,6 +521,7 @@ export function normalizeEnding(body) {
   return {
     kind,
     player: cleanName(body?.player?.name),
+    pc: normalizePc(body?.player),
     npcs: normalizeNpcs(body?.npcs),
     stats: {
       good: n(s.good),
@@ -504,6 +542,7 @@ function cannedEnding(kind, notes) {
     title: fb.title,
     lines: NPC_IDS.map((id) => ({ speaker: id, say: fb.lines[id][0], emotion: fb.lines[id][1] })),
     epilogue: fb.epilogue,
+    narration: fb.narration,
     ms: 0,
     fallback: true,
     notes: [...notes, 'fallback:canned-ending'],
@@ -522,7 +561,7 @@ export async function runEnding(env, body) {
       fallbackModels: cfg.fallbackModels,
       messages: buildEndingMessages(req),
       schema: ENDING_SCHEMA,
-      maxTokens: 520,
+      maxTokens: 640,
       temperature: 0.85,
       timeoutMs: cfg.timeoutMs + 8000,
     });
@@ -553,9 +592,16 @@ export async function runEnding(env, body) {
         notes.push('fallback:canned-epilogue' + (third ? ' (not second person: "' + epilogue.slice(0, 160) + '")' : ''));
         epilogue = fb.epilogue;
       }
+      // the opening narration is second person too ("you walk into the plaza..."), so the same check applies
+      let narration = cleanText(typeof d.narration === 'string' ? d.narration : '', 300);
+      const nThird = /\b(he|him|his|she|her|hers|himself|herself)\b/i.test(narration);
+      if (!narration || rejectSay(narration) || nThird) {
+        notes.push('fallback:canned-narration' + (nThird ? ' (not second person: "' + narration.slice(0, 160) + '")' : ''));
+        narration = fb.narration;
+      }
       let title = cleanText(typeof d.title === 'string' ? d.title : '', 48).replace(/["*]/g, '').trim();
       if (!title || rejectSay(title)) title = fb.title;
-      return { kind: req.kind, title, lines, epilogue, ms: res.ms, fallback: false, notes, model: res.model };
+      return { kind: req.kind, title, narration, lines, epilogue, ms: res.ms, fallback: false, notes, model: res.model };
     }
     notes.push('output:too-few-valid-lines');
   } catch (err) {

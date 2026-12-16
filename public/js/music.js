@@ -9,10 +9,16 @@
 // been a menace (low relationship scores, lots of recent bonking) it drifts into a moodier D minor
 // with sparser drums. Those relationship scores come from the LLM's affinity_change values, so the
 // soundtrack is one more thing the language model quietly steers.
+//
+// It also follows the SCENE (music.setScene): 'normal', a faster 'minigame' groove, the 'finale' of the
+// good ending (four-on-the-floor, bells, cymbal swells) and the 'farewell' of the bad one (slow, no drums,
+// a lonely music box). Scene changes land on the next bar, so the music never stops or stutters.
+// It starts on the very first click or key press (browsers block sound before that) and never stops:
+// only the 🔊 button silences it.
 import { audioCtx, musicOut, onSpeech } from './audio.js';
 
-const BPM = 92;
-const STEP = 60 / BPM / 2; // one eighth note
+const SCENES = { normal: { bpm: 92 }, minigame: { bpm: 112 }, finale: { bpm: 100 }, farewell: { bpm: 66 } };
+let STEP = 60 / SCENES.normal.bpm / 2; // one eighth note (changes with the scene)
 const LEVEL = 0.5; // music bus level when playing (the sfx bus is 0.35, see audio.js)
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -37,6 +43,12 @@ const PROGS = {
     ['Dm7', 'Bbmaj7', 'Gm7', 'A7'],
     ['Dm7', 'Gm7', 'Dm7', 'A7'],
     ['Bbmaj7', 'Gm7', 'Dm7', 'A7'],
+  ],
+  finale: [
+    ['Bbmaj7', 'C7', 'Am7', 'Dm7'],
+    ['Bbmaj7', 'C7', 'Fmaj7', 'Fmaj7'],
+    ['Gm7', 'C7', 'Fmaj7', 'Dm7'],
+    ['Fmaj7', 'Am7', 'Bbmaj7', 'C7'],
   ],
 };
 // F major pentatonic, F4..C6 (on A7 the C becomes C#)
@@ -74,6 +86,9 @@ let step = 0;
 let song = null;
 let mood = 0;
 let moodName = 'warm';
+let scene = 'normal';
+let wantScene = 'normal';
+let songStart = 0; // the step the current song started on
 let rngState = 12345;
 const rng = () => (rngState = (rngState * 16807) % 2147483647) / 2147483647;
 const pick = (a) => a[Math.floor(rng() * a.length)];
@@ -111,6 +126,7 @@ function setup() {
   onSpeech(duck);
   document.addEventListener('visibilitychange', () => {
     if (!playing) return;
+    if (!document.hidden && ctx.state !== 'running') ctx.resume().catch(() => {});
     out.gain.setTargetAtTime(document.hidden ? 0 : LEVEL, ctx.currentTime, 0.2);
   });
   return true;
@@ -158,7 +174,7 @@ function newSong(name) {
   const progs = PROGS[name];
   const A = pick(progs);
   const B = pick(progs.filter((p) => p !== A));
-  const sparse = name === 'gloomy';
+  const sparse = name === 'gloomy' || scene === 'farewell';
   const melA = composePhrase(A, sparse);
   const melB = composePhrase(B, sparse);
   // the second A ends on the home chord's root for a satisfying cadence
@@ -257,6 +273,55 @@ function shaker(t, v) {
   s.connect(f).connect(envGain(t, 0.003, 0.05 * v, 0.045)).connect(dry);
   s.start(t, Math.random() * 0.5, 0.08);
 }
+function clap(t, v) {
+  const s = ctx.createBufferSource();
+  s.buffer = noise;
+  const f = ctx.createBiquadFilter();
+  f.type = 'bandpass';
+  f.frequency.value = 1800;
+  f.Q.value = 0.9;
+  const g = envGain(t, 0.002, 0.09 * v, 0.11);
+  s.connect(f).connect(g);
+  g.connect(dry);
+  g.connect(wet);
+  s.start(t, Math.random() * 0.5, 0.16);
+}
+function crash(t, v) {
+  const s = ctx.createBufferSource();
+  s.buffer = noise;
+  const f = ctx.createBiquadFilter();
+  f.type = 'highpass';
+  f.frequency.value = 5200;
+  const g = envGain(t, 0.004, 0.06 * v, 1.6);
+  s.connect(f).connect(g);
+  g.connect(dry);
+  g.connect(wet);
+  s.loop = true;
+  s.start(t);
+  s.stop(t + 1.7);
+}
+// glockenspiel-ish bell: a sine plus an inharmonic partial, long ring (good ending)
+function bell(t, midi, v = 1) {
+  const g = envGain(t, 0.003, 0.07 * v, 1.3);
+  osc('sine', mtof(midi), t, t + 1.4).connect(g);
+  const g2 = envGain(t, 0.002, 0.025 * v, 0.35);
+  osc('sine', mtof(midi) * 2.76, t, t + 0.4).connect(g2);
+  for (const node of [g, g2]) {
+    node.connect(dry);
+    node.connect(wet);
+  }
+}
+// a small, slightly out-of-tune music box (bad ending)
+function musicBox(t, midi, dur) {
+  for (const det of [-6, 5]) {
+    const o = osc('sine', mtof(midi < 76 ? midi + 12 : midi), t, t + dur + 1.2);
+    o.detune.value = det;
+    const g = envGain(t, 0.004, 0.05, Math.min(1.6, dur + 0.9));
+    o.connect(g);
+    g.connect(dry);
+    g.connect(wet);
+  }
+}
 function woodblock(t, v) {
   const o = ctx.createOscillator();
   o.type = 'sine';
@@ -271,12 +336,23 @@ function woodblock(t, v) {
 }
 
 // ---------- sequencer ----------
+function moodSong() {
+  return mood < -0.5 ? 'gloomy' : 'warm';
+}
 function scheduleStep(s, t) {
-  const pos = s % 128; // 16 bars of 8 eighths
+  // a scene change waits for the next bar line, then starts a fresh song in the new style
+  if (wantScene !== scene && (s - songStart) % 8 === 0) {
+    scene = wantScene;
+    STEP = 60 / SCENES[scene].bpm / 2;
+    songStart = s;
+    song = newSong(scene === 'finale' ? 'finale' : scene === 'farewell' ? 'gloomy' : moodSong());
+    if (scene === 'finale') crash(t, 1.2);
+  }
+  const pos = (s - songStart) % 128; // 16 bars of 8 eighths
   const bar = Math.floor(pos / 8);
   const st = pos % 8;
-  if (pos === 0 || !song) song = newSong(moodName);
-  if (st === 0 && bar % 4 === 0) {
+  if (pos === 0 || !song) song = newSong(scene === 'finale' ? 'finale' : scene === 'farewell' ? 'gloomy' : moodName);
+  if (st === 0 && bar % 4 === 0 && (scene === 'normal' || scene === 'minigame')) {
     // phrase boundary: switch songs if the meadow's mood changed
     const want = moodName === 'warm' ? (mood < -0.5 ? 'gloomy' : 'warm') : mood > -0.15 ? 'warm' : 'gloomy';
     if (want !== moodName) song = newSong(want);
@@ -286,24 +362,51 @@ function scheduleStep(s, t) {
   const chord = CHORDS[phrase.prog[ci]];
   const nextChord = CHORDS[phrase.prog[(ci + 1) % 4]];
   const tt = t + (st % 2 ? STEP * 0.16 : 0); // gentle swing
-  const gloomy = moodName === 'gloomy';
+  const local = ci * 8 + st;
 
+  if (scene === 'farewell') {
+    // the bad ending: no drums, long bass notes, a pad and a lonely music box
+    if (st === 0) bass(t, chord.root, STEP * 7);
+    if (st === 0) pad(t, chord.tones, STEP * 8);
+    if (st === 0) keys(t, chord.tones, STEP * 6, 0.5);
+    for (const n of phrase.mel) if (n.step === local) musicBox(t, n.midi, n.len * STEP);
+    return;
+  }
+  if (scene === 'finale') {
+    // the good ending: four on the floor, claps, bells arpeggiating every chord, cymbal swells
+    if (st % 2 === 0) kick(tt, st === 0 ? 1.1 : 0.8);
+    if (st === 2 || st === 6) clap(tt, 1);
+    shaker(tt, st % 2 ? 1 : 0.6);
+    if (st === 0 && bar % 4 === 0 && pos > 0) crash(tt, 0.8);
+    if (st % 2 === 0) bass(tt, st === 4 ? chord.root + 7 : chord.root, STEP * 1.6);
+    if (st === 0) pad(t, chord.tones, STEP * 8);
+    if (st === 0 || st === 3 || st === 5) keys(tt, chord.tones, STEP * 1.5, 1);
+    const tones = chord.tones.map((m) => m + 12);
+    bell(tt, tones[st % 4] + (st >= 4 ? 12 : 0), 0.7);
+    for (const n of phrase.mel) if (n.step === local) marimba(tt, n.midi, n.len * STEP);
+    return;
+  }
+
+  const gloomy = moodName === 'gloomy';
+  const busy = scene === 'minigame'; // a faster, punchier groove while a minigame runs
   // drums
   if (st === 0) kick(tt, 1);
-  if (st === 4 && !gloomy) kick(tt, 0.7);
-  if (st === 2 || st === 6) woodblock(tt, gloomy ? 0.6 : 1);
-  if (!gloomy) shaker(tt, st % 2 ? 1 : 0.55);
+  if (st === 4 && (!gloomy || busy)) kick(tt, 0.7);
+  if (busy && st === 6 && rng() < 0.5) kick(tt, 0.5);
+  if (st === 2 || st === 6) (busy ? clap : woodblock)(tt, gloomy ? 0.6 : 1);
+  if (!gloomy || busy) shaker(tt, st % 2 ? 1 : 0.55);
+  if (busy) shaker(tt + STEP / 2, 0.45);
   // bass: root, fifth, chromatic approach into the next chord
   if (st === 0) bass(tt, chord.root, STEP * 2.6);
+  if (busy && st === 2) bass(tt, chord.root + 12, STEP * 0.9);
   if (st === 4) bass(tt, chord.root + 7, STEP * 1.6);
-  if (st === 6 && !gloomy) bass(tt, rng() < 0.5 ? nextChord.root - 1 : chord.root + 12, STEP * 1.2);
+  if (st === 6 && (!gloomy || busy)) bass(tt, rng() < 0.5 ? nextChord.root - 1 : chord.root + 12, STEP * 1.2);
   // chords
   if (st === 0) pad(t, chord.tones, STEP * 8);
   if (st === 0) keys(tt, chord.tones, STEP * 3, 1);
   if (st === 3 && !gloomy) keys(tt, chord.tones, STEP * 1.2, 0.6);
   if (st === 5) keys(tt, chord.tones, STEP * 1.5, 0.75);
   // melody
-  const local = ci * 8 + st;
   for (const n of phrase.mel) if (n.step === local) marimba(tt, n.midi, n.len * STEP);
 }
 
@@ -321,7 +424,7 @@ function duck(sec) {
   if (!mix || !playing) return;
   const now = ctx.currentTime;
   mix.gain.cancelScheduledValues(now);
-  mix.gain.setTargetAtTime(0.4, now, 0.06);
+  mix.gain.setTargetAtTime(0.6, now, 0.06); // dip under villager voices, never vanish
   mix.gain.setTargetAtTime(1, now + sec, 0.5);
 }
 
@@ -332,6 +435,7 @@ export const music = {
     if (ctx.state === 'suspended') ctx.resume();
     nextT = ctx.currentTime + 0.1;
     step = 0;
+    songStart = 0;
     song = null;
     out.gain.cancelScheduledValues(ctx.currentTime);
     out.gain.setTargetAtTime(LEVEL, ctx.currentTime, 0.6);
@@ -347,6 +451,17 @@ export const music = {
   },
   get playing() {
     return playing;
+  },
+  // browsers can suspend audio (sleep, device change, autoplay rules): any click or key wakes it back up
+  wake() {
+    if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+  },
+  // 'normal' | 'minigame' | 'finale' | 'farewell' (takes effect on the next bar)
+  setScene(name) {
+    if (SCENES[name]) wantScene = name;
+  },
+  get scene() {
+    return scene;
   },
   // -1 (the meadow is upset with you) .. 1 (everyone loves you)
   setMood(v) {

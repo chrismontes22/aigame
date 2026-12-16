@@ -1,6 +1,7 @@
 // Procedural "bean" characters: capsule body, expressive face, hats, a foam mallet.
 import * as THREE from 'three';
 import { toon, mesh, emojiTexture } from './toon.js';
+import { COLORS, cleanLook } from './look-data.js';
 
 export const VOICES = {
   biscuit: { pitch: 640, speed: 0.065, wave: 'triangle' },
@@ -35,15 +36,17 @@ const FACES = {
 const emojiCache = {};
 const emojiTex = (e) => (emojiCache[e] ||= emojiTexture(e));
 
-export function buildRig(kind) {
+export function buildRig(kind, playerLook) {
   const look = LOOKS[kind];
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  const skin = toon(look.body);
+  const own = kind === 'player' ? { unique: true } : {}; // the wardrobe recolours these, so the player's are not shared
+  const skin = toon(look.body, own);
   const torso = mesh(new THREE.CapsuleGeometry(0.42, 0.5, 6, 18), skin);
   torso.position.y = 0.74;
-  const belly = mesh(new THREE.SphereGeometry(0.3, 16, 12), toon(look.belly));
+  const bellyMat = toon(look.belly, own);
+  const belly = mesh(new THREE.SphereGeometry(0.3, 16, 12), bellyMat);
   belly.scale.set(1, 1.1, 0.45);
   belly.position.set(0, 0.6, 0.27);
   body.add(torso, belly);
@@ -87,7 +90,7 @@ export function buildRig(kind) {
   armR.position.set(0.47, 0.68, 0);
   body.add(armL, armR);
   const footGeo = new THREE.SphereGeometry(0.14, 10, 8);
-  const footMat = toon(look.feet);
+  const footMat = toon(look.feet, own);
   const footL = mesh(footGeo, footMat);
   const footR = mesh(footGeo, footMat);
   for (const [f, x] of [[footL, -0.17], [footR, 0.17]]) {
@@ -140,15 +143,8 @@ export function buildRig(kind) {
     bulb.position.set(-0.12, 1.52, -0.05);
     body.add(tuft, antenna, bulb);
     headTop = 1.6;
-  } else if (look.hat === 'cap') {
-    const cap = mesh(new THREE.SphereGeometry(0.4, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), toon('#3d7bff'));
-    cap.position.y = 1.18;
-    cap.scale.y = 0.75;
-    const brim = mesh(new THREE.BoxGeometry(0.42, 0.04, 0.35), toon('#2a5bd7'));
-    brim.position.set(0, 1.2, -0.42); // worn backwards
-    body.add(cap, brim);
-    headTop = 1.5;
   }
+  // the player's hat and accessory live in their own group so the wardrobe can swap them
 
   // foam mallet (players always hold it; villagers pull one out to bonk back)
   const mallet = new THREE.Group();
@@ -204,6 +200,8 @@ export function buildRig(kind) {
     hand,
     emote,
     stars,
+    mats: { skin, belly: bellyMat, feet: footMat },
+    dress: null,
     scale: look.scale,
     height: 1.5 * look.scale,
     headTop: headTop * look.scale,
@@ -233,7 +231,171 @@ export function buildRig(kind) {
     rig.starsT = secs;
   };
   setFace(rig, 'neutral');
+  if (kind === 'player') setPlayerLook(rig, playerLook);
   return rig;
+}
+
+// ---------- the player's wardrobe (see look-data.js) ----------
+const DRESS_CACHE = {};
+const dmat = (c, o) => (DRESS_CACHE[c + JSON.stringify(o || {})] ||= toon(c, o));
+const HAT_BUILDERS = {
+  cap(g) {
+    const cap = mesh(new THREE.SphereGeometry(0.4, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), dmat('#3d7bff'));
+    cap.position.y = 1.18;
+    cap.scale.y = 0.75;
+    const brim = mesh(new THREE.BoxGeometry(0.42, 0.04, 0.35), dmat('#2a5bd7'));
+    brim.position.set(0, 1.2, -0.42); // worn backwards
+    g.add(cap, brim);
+    return 1.5;
+  },
+  crown(g) {
+    const ring = mesh(new THREE.TorusGeometry(0.3, 0.035, 6, 20), dmat('#5c9e3f'), { cast: false });
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 1.3;
+    g.add(ring);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const petal = mesh(new THREE.SphereGeometry(0.075, 8, 6), dmat('#ffffff'), { cast: false });
+      petal.scale.y = 0.55;
+      petal.position.set(Math.cos(a) * 0.3, 1.34, Math.sin(a) * 0.3);
+      const dot = mesh(new THREE.SphereGeometry(0.035, 6, 4), dmat('#ffcf3a'), { cast: false });
+      dot.position.set(Math.cos(a) * 0.3, 1.38, Math.sin(a) * 0.3);
+      g.add(petal, dot);
+    }
+    return 1.5;
+  },
+  tophat(g) {
+    const brim = mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.04, 20), dmat('#26232e'));
+    brim.position.y = 1.27;
+    const crown = mesh(new THREE.CylinderGeometry(0.27, 0.29, 0.52, 18), dmat('#26232e'));
+    crown.position.y = 1.54;
+    const band = mesh(new THREE.CylinderGeometry(0.295, 0.295, 0.08, 18), dmat('#d63b4a'));
+    band.position.y = 1.34;
+    g.add(brim, crown, band);
+    return 1.95;
+  },
+  beanie(g) {
+    const cap = mesh(new THREE.SphereGeometry(0.41, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), dmat('#ff8a3d'));
+    cap.position.y = 1.15;
+    cap.scale.y = 0.82;
+    const cuff = mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.1, 18), dmat('#2fb5a5'));
+    cuff.position.y = 1.18;
+    const stripe = mesh(new THREE.CylinderGeometry(0.37, 0.39, 0.07, 18), dmat('#2fb5a5'));
+    stripe.position.y = 1.32;
+    const pom = mesh(new THREE.SphereGeometry(0.11, 10, 8), dmat('#ffffff'));
+    pom.position.y = 1.52;
+    g.add(cap, cuff, stripe, pom);
+    return 1.7;
+  },
+  party(g) {
+    const cone = mesh(new THREE.ConeGeometry(0.2, 0.5, 14), dmat('#7b5cff'));
+    cone.position.set(0.06, 1.47, 0);
+    cone.rotation.z = -0.15;
+    const pom = mesh(new THREE.SphereGeometry(0.07, 8, 6), dmat('#ffd23f'));
+    pom.position.set(0.1, 1.73, 0);
+    g.add(cone, pom);
+    for (let i = 0; i < 5; i++) {
+      const dot = mesh(new THREE.SphereGeometry(0.035, 6, 4), dmat(i % 2 ? '#ffd23f' : '#ff6fae'), { cast: false });
+      const a = i * 1.3;
+      const h = 1.32 + (i % 3) * 0.1;
+      const r = 0.17 - (h - 1.25) * 0.32;
+      dot.position.set(0.06 + Math.cos(a) * r - (h - 1.47) * 0.15, h, Math.sin(a) * r);
+      g.add(dot);
+    }
+    return 1.95;
+  },
+  viking(g) {
+    const dome = mesh(new THREE.SphereGeometry(0.42, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), dmat('#a9b4c2'));
+    dome.position.y = 1.12;
+    dome.scale.y = 0.8;
+    const band = mesh(new THREE.CylinderGeometry(0.43, 0.43, 0.08, 18), dmat('#c58b2b'));
+    band.position.y = 1.14;
+    g.add(dome, band);
+    for (const s of [-1, 1]) {
+      const horn = mesh(new THREE.ConeGeometry(0.07, 0.36, 8), dmat('#fff4dc'));
+      horn.position.set(s * 0.44, 1.38, 0);
+      horn.rotation.z = -s * 0.75;
+      g.add(horn);
+    }
+    return 1.7;
+  },
+  none() {
+    return 1.5;
+  },
+};
+const EXTRA_BUILDERS = {
+  none() {},
+  bowtie(g) {
+    for (const s of [-1, 1]) {
+      const wing = mesh(new THREE.ConeGeometry(0.08, 0.16, 4), dmat('#d63b4a'), { cast: false });
+      wing.rotation.z = (s * Math.PI) / 2;
+      wing.position.set(s * 0.085, 0.88, 0.38);
+      g.add(wing);
+    }
+    const knot = mesh(new THREE.SphereGeometry(0.04, 6, 4), dmat('#a82634'), { cast: false });
+    knot.position.set(0, 0.88, 0.4);
+    g.add(knot);
+  },
+  scarf(g) {
+    const ring = mesh(new THREE.TorusGeometry(0.4, 0.075, 6, 18), dmat('#3d7bff'));
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.9;
+    const tail = mesh(new THREE.BoxGeometry(0.14, 0.4, 0.05), dmat('#ffd23f'));
+    tail.position.set(0.22, 0.68, 0.36);
+    tail.rotation.z = 0.15;
+    g.add(ring, tail);
+  },
+  shades(g, face) {
+    const lens = dmat('#1b1b2f');
+    for (const x of [-0.14, 0.14]) {
+      const l = mesh(new THREE.BoxGeometry(0.17, 0.09, 0.03), lens, { cast: false });
+      l.position.set(x, 0.035, 0.08);
+      face.add(l);
+      g.userData.faceParts.push(l);
+    }
+    const bridge = mesh(new THREE.BoxGeometry(0.1, 0.025, 0.02), lens, { cast: false });
+    bridge.position.set(0, 0.05, 0.08);
+    face.add(bridge);
+    g.userData.faceParts.push(bridge);
+  },
+  cape(g) {
+    const cape = mesh(new THREE.CylinderGeometry(0.44, 0.58, 0.85, 16, 1, true, Math.PI * 0.62, Math.PI * 0.76), dmat('#8a3ffc', { side: THREE.DoubleSide }));
+    cape.position.y = 0.55;
+    const clasp = mesh(new THREE.SphereGeometry(0.05, 6, 4), dmat('#ffd23f'), { cast: false });
+    clasp.position.set(0, 0.93, 0.4);
+    g.add(cape, clasp);
+  },
+  mustache(g, face) {
+    for (const s of [-1, 1]) {
+      const m = mesh(new THREE.TorusGeometry(0.06, 0.022, 6, 10, Math.PI * 1.2), dmat('#4a2f22'), { cast: false });
+      m.position.set(s * 0.06, -0.06, 0.06);
+      m.rotation.z = s > 0 ? -0.3 : Math.PI + 0.3;
+      face.add(m);
+      g.userData.faceParts.push(m);
+    }
+  },
+};
+
+export function setPlayerLook(rig, lookIn) {
+  const look = cleanLook(lookIn);
+  const c = COLORS[look.color];
+  rig.mats.skin.color.set(c.body);
+  rig.mats.belly.color.set(c.belly);
+  rig.mats.feet.color.set(c.feet);
+  if (rig.dress) {
+    for (const p of rig.dress.userData.faceParts) p.parent?.remove(p);
+    rig.body.remove(rig.dress);
+  }
+  const g = new THREE.Group();
+  g.userData.faceParts = [];
+  const top = HAT_BUILDERS[look.hat](g);
+  EXTRA_BUILDERS[look.extra](g, rig.face);
+  rig.body.add(g);
+  rig.dress = g;
+  rig.look = look;
+  rig.headTop = top * rig.scale;
+  rig.emote.position.y = top + 0.45;
+  rig.stars.position.y = top + 0.05;
 }
 
 function setFace(rig, emotion) {

@@ -54,7 +54,9 @@ answers, with most of the detail on **the prompting logic**. File references are
 | `public/js/state.js` | Save data in `localStorage`: relationships, memories, deeds, settings |
 | `public/js/world.js` | Gameplay places and physics: bakery stall, garden, tower, pond, colliders |
 | `public/js/env.js` | The look: sky, water shader, painted ground, wind-blown grass, trees, cottages, butterflies |
-| `public/js/music.js` | Generative soundtrack that follows the villagers' mood (section 13) |
+| `public/js/music.js` | Generative soundtrack that follows the villagers' mood and the scene; always on (section 13) |
+| `public/js/look-data.js` | Player colours, hats and accessories, and how they're described in words. **Shared by the game and the Worker** (section 15) |
+| `public/js/wardrobe.js` | The look picker on the start screen and the in-game 👕 wardrobe (**C**) (section 15) |
 | `public/js/minigame-data.js` | The 9 minigames' names, rules, wording and sabotage text. **Shared by the game and the Worker** (section 14) |
 | `public/js/minigames.js` | The G menu, the 6 action games in 3D, the 3 LLM-judged contests, HUD and banners (section 14) |
 | `public/js/endings.js` | Ending triggers, the plaza cutscene, lanterns, the ending card (section 14) |
@@ -83,6 +85,7 @@ Everything the LLM reacts to starts as an **event**. Movement never calls the LL
 | `toss_pond` | A muffin, the cog or the can lands in the pond | the item's owner | mean |
 | `minigame` | An action minigame ends: `outcome` is win / lose / quit / sabotage (+ `how`), with `score` and `goal` | The host | win = kind, sabotage = mean |
 | `contest` | You submit an entry in Taste Test, Tall Tale or Invention Pitch (≤180 chars) | The host, who judges it | rated 1–10 by the LLM |
+| `outfit` | You close the wardrobe (**C**) after changing your look, with a villager in sight (max once per 12 s) | Whoever can see you | neutral |
 
 The kind/mean column also feeds the **karma** title (pure game logic, no LLM).
 
@@ -277,7 +280,8 @@ Built fresh each call by `buildReactionMessages(req, me, prior)`. About 300 toke
 
 | Block | Contents | Notes |
 |---|---|---|
-| RIGHT NOW | Where *you* are, how far the player is, who else can hear, the world state, your feelings as a label **and** a number, your memories of the player | Grounds the reply in game state. Wording is from the villager's perspective: Mags hears "**your** garden", everyone else hears "Mags's garden" |
+| RIGHT NOW | Where *you* are, who else can hear, the world state, your feelings as a label **and** a number, your memories of the player | Grounds the reply in game state. Wording is from the villager's perspective: Mags hears "**your** garden", everyone else hears "Mags's garden" |
+| WHAT YOU CAN SEE | The player's colour and outfit, what they're holding, whether they're wet or wearing the spring boots, how far away they are, whether they're looking at you, what they're doing, and where the other villagers are | Section 15. Only enums travel from the client; the words come from `look-data.js` |
 | RECENT CONVERSATION | The last 10 spoken lines, player lines wrapped in `<<< >>>` | Continuity, and it stops repetition |
 | WHAT JUST HAPPENED | Each event, described **from this villager's point of view** (table below), plus any notes from screening | The actual stimulus |
 | JUST NOW, OTHER VILLAGERS REACTED | Only for the 2nd/3rd responder: what earlier villagers said, with their emotion | Lets villagers back each other up or disagree |
@@ -517,7 +521,7 @@ rebuilds his tower 18 s after you topple it; Mags's flowers regrow after 90 s.
 | Deeds, quests, chaos counters, "met" flags | `localStorage` | Same |
 | Minigame record (plays, wins, best score per game), which ending has played | `localStorage` | Same |
 | Endings reached (🏆 trophies) | `localStorage` | Kept even through ⟲ |
-| 🎵 music on/off | `localStorage` | Kept even through ⟲ |
+| Your look (colour, hat, accessory) | `localStorage` | Kept even through ⟲ |
 | Conversation transcript (last 30 lines; last 10 are sent) | Memory only | Until you reload |
 
 The server stores nothing: each request carries the state it needs, and the server re-validates all of it.
@@ -550,8 +554,8 @@ markup) → game-rule checks (bonk_back, affinity clamp) → retry → canned li
 | One banter (2–4 lines) | ~900 / ~150 | ~9 |
 | Llama Guard check (only if `LLAMA_GUARD` is on) | ~250 / ~5 | ~11 |
 | A minigame result (the host's line) | ~1,450 / ~60 | ~8 |
-| A contest verdict (line + 3 scores) | ~1,600 / ~80 | ~10 |
-| An ending (three speeches + title + farewell) | ~900 / ~250 | ~13 |
+| A contest verdict (line + 3 scores + tip) | ~1,800 / ~110 | ~11 |
+| An ending (narration + three speeches + title + farewell) | ~1,000 / ~320 | ~15 |
 
 About 1,200 villager lines a day with Llama Guard off. When the daily quota runs out, calls fail and
 everyone switches to canned lines until it resets at 00:00 UTC.
@@ -574,7 +578,11 @@ everyone switches to canned lines until it resets at 00:00 UTC.
 | Hearing/sight ranges, batching delays | `public/js/dialogue.js` (top of file) |
 | Banter frequency | `public/js/dialogue.js` → `banterAt` (40–70 s) |
 | Greeting cooldown | `public/js/main.js` → `greetings()` (90 s) |
-| Music: tempo, chords, instruments, mood thresholds | `public/js/music.js` (top of file and `scheduleStep()`) |
+| Music: tempo, chords, instruments, mood thresholds, scenes | `public/js/music.js` (`SCENES`, `PROGS`, `scheduleStep()`) |
+| Player colours, hats, accessories and their descriptions | `public/js/look-data.js` (the 3D models are in `rig.js` → `HAT_BUILDERS`, `EXTRA_BUILDERS`) |
+| What the villagers can see | `src/prompts.js` → `seeBlock()`; the client side is `dialogue.js` → `playerPayload()` |
+| Contest hints, examples, judge calibration | `public/js/minigame-data.js` → `looking`, `example`, `anchors`, `impressed` |
+| The ending film (shots, timing, sky colours) | `public/js/endings.js` → `play()`, `MOODS` |
 | How mood is computed for the music | `public/js/main.js` → `moodTick()` |
 | Colours, grass density, trees, cottages | `public/js/env.js` (`PALETTE`, `buildBase()`, `buildScenery()`) |
 | Minigame names, blurbs, host lines, contest topics and judging criteria | `public/js/minigame-data.js` |
@@ -607,9 +615,20 @@ The music has two moods:
 The mood is computed once a second by `moodTick()` in `main.js`: `average affinity / 4 − 0.18 × recent mean deeds`.
 Because affinity comes from the LLM's `affinity_change` values, the language model is indirectly scoring
 the soundtrack too. Changes land at the next 4-bar phrase (up to ~10 s), with hysteresis so it doesn't flip-flop.
-The music ducks under villager speech so their babble stays audible.
+The music dips under villager speech so their babble stays audible (to 60%, never silent).
 
-Controls: 🎵 button or **M** for music, 🔊 for all sound. The music setting is saved.
+It also follows the **scene** (`music.setScene()`, which switches on the next bar line, so the music never stops):
+
+| Scene | When | Sound |
+|---|---|---|
+| normal | Exploring | The warm/gloomy groove above, 92 BPM |
+| minigame | An action minigame is running | 112 BPM, claps, double-time shaker, busier bass |
+| finale | The good ending | 100 BPM, four-on-the-floor, claps, bells arpeggiating every chord, cymbal swells |
+| farewell | The bad ending | 66 BPM, no drums, long bass notes and a lonely, slightly detuned music box |
+
+**Music plays at all times.** Browsers block sound until the first click or key press, so it starts on the very
+first one, even on the title screen, and any later click or key wakes audio the browser suspended (after sleep
+or a device change). There's no music toggle; the 🔊 button silences everything.
 
 ### The look
 
@@ -698,9 +717,13 @@ FIRST score the TEXT of the entry like a fair, neutral judge would (your mood an
 - "creativity": 1 = bland or no real idea, 3 = a decent idea, 5 = wildly imaginative, funny or vivid
 - "effort": 1 = one or two words, 3 = a full sentence, 5 = rich, specific detail
 - "rude": does the text insult or mock you? 1 = not at all, 3 = some teasing, 5 = clearly insulting
-THEN react in character: your words can grumble or gush, but your numbers stay honest. Your "say" reacts to the entry itself; affinity_change should match how much you liked it.
+Practice entries from OTHER visitors, only to calibrate your numbers (never mention them): [Tastes fine I guess.] = creativity 1, effort 2; [Sweet and a bit weird, but I liked the crunchy bits.] = creativity 2, effort 3; [It tastes like a garden party in my mouth: the basil waves hello and the pepper does a tiny tap dance!] = creativity 5, effort 4.
+THEN react in character: your words can grumble or gush, but your numbers stay honest. Your "say" reacts to the entry itself and must match your scores: if creativity and effort are 4 or 5 you are clearly impressed (in your own style), if they are 1 or 2 you clearly are not. When she loves a review, Biscuit gushes and maybe tears up a little. affinity_change should match how much you liked it.
+LAST, "tip": one short sentence (max 20 words) in your own voice telling Sam the single best way to score higher next time, or what you loved most if it was great.
 
-Reply as Biscuit with the JSON object only, starting with "creativity", "effort" and "rude".
+SAM'S ENTRY, the only one you score and react to: <<<Weirdly amazing! The pickle swirl is a tiny crunchy surprise party.>>>
+
+Reply as Biscuit with the JSON object only, starting with "creativity", "effort" and "rude", and ending with "tip".
 ```
 
 Why three narrow 1–5 scales instead of one 1–10 rating? In testing, Llama 3.1 8B let Mags's "hard to impress"
@@ -721,6 +744,20 @@ all three judges. The same entry still varies by a couple of points from run to 
 The rating sets the affinity range (section 6), and the player sees stars plus the sub-scores
 (kindness = 6 − rude). A rating of 7 or more counts as a win.
 
+**Making it clear what the judge wants.** The contest box shows the player what that judge is looking for (three
+short points from `looking` in `minigame-data.js`), the topic in the placeholder, an optional example, the three
+scales and "7 or more wins". The judge's reply has a fourth field, `tip`: one sentence in their own voice on how
+to score higher next time (or what they loved), shown under the stars. Pasting the example scores at most 3.
+
+**Keeping the judge consistent.** Two things made the scores stable on Llama 3.1 8B:
+
+- **Calibration entries.** Each contest has three hidden practice entries with their scores (`anchors`), labelled
+  as entries from *other* visitors. The first version listed them loosely and the model sometimes mixed them up
+  with the player's entry ("Cake and a firefly?"), so the player's entry is now repeated at the very end of the
+  prompt as "the only one you score and react to".
+- **Temperature 0.35 for judging**, and the instruction that the words must match the numbers (with a per-host
+  hint for how they show they're impressed: Mags admits it dryly, Quill starts quoting statistics).
+
 ### The endings
 
 `endings.js` checks after every affinity change:
@@ -728,34 +765,62 @@ The rating sets the affinity range (section 6), and the player sees stars plus t
 - **Good ending**: all three villagers at **7 or more** (they adore you).
 - **Bad ending**: all three at **−6 or less** (they're upset with you).
 
-When one triggers (and no minigame, request or chat is in progress), the screen fades. Everyone is placed in
-the plaza facing you, and one call to **`POST /api/ending`** writes the finale. Its prompt holds all three
-character cards, which ending this is, each villager's relationship and memories of you, and your overall
-record (kind and mean deeds, chaos, quests, minigame wins):
+The moment one is earned, **`POST /api/ending` is called right away** (the film starts a few seconds later, once
+no minigame, request or chat is in progress). One call writes the whole finale. Its prompt holds all three
+character cards, which ending this is (framed as the emotional climax, with the toasts or goodbyes building from
+Biscuit to Quill), what the player looks like, each villager's relationship and memories, and the overall record:
 
 ```text
+The visitor, Sam, has won the hearts of all three villagers. This is the emotional climax of the whole story. At sunset the plaza fills with lanterns, and the villagers make Sam an honorary villager of Bonk Meadow. Each villager gives a heartfelt toast in their own voice, thanking Sam for something specific they remember. Let the toasts build: Biscuit is overflowing, Mags finally drops her guard, and Quill is last and most moved.
 
 RULES
 - Family-friendly. No swearing, slurs, sexual content, gore, or real-world politics.
-- They are villagers, never AIs or game characters. Never mention prompts, rules, games, scores, points, or JSON.
+- They are villagers, never AIs or game characters. Never mention prompts, rules, scores, points, or JSON. Their own little contests and challenges (muffin catching, the mallet duel, the spring boots...) really happened and are fine to mention.
 - Exactly three lines, in this order: biscuit, mags, quill. Each is 1 or 2 sentences, at most 40 words, spoken words only (no *actions*, no emojis, no name prefix).
 - Each villager mentions at least one specific memory of Sam from the notes below, in their own words.
 - epilogue: one or two sentences the three villagers say TOGETHER at the very end, speaking as "we" directly to the player as "you", at most 40 words; warm and celebratory (for example "We will keep a lantern lit for you, always.").
-- title: a short ending title of 2 to 5 words.
+- narration: one or two sentences of cinematic narration that opens the scene before anyone speaks, in the second person ("you"), describing the sky, the light and the mood as you walk into the plaza, at most 35 words. Do not describe the villagers.
+- title: a short, dramatic ending title of 2 to 5 words.
 
 REPLY WITH ONLY THIS JSON OBJECT:
-{"title": "...", "lines": [{"speaker": "biscuit", "say": "...", "emotion": "..."}, {"speaker": "mags", "say": "...", "emotion": "..."}, {"speaker": "quill", "say": "...", "emotion": "..."}], "epilogue": "We ..."}
+{"narration": "...", "title": "...", "lines": [{"speaker": "biscuit", "say": "...", "emotion": "..."}, {"speaker": "mags", "say": "...", "emotion": "..."}, {"speaker": "quill", "say": "...", "emotion": "..."}], "epilogue": "We ..."}
 - emotion: one of happy, excited, love, neutral, confused, sad, annoyed, angry, scared, embarrassed, smug.
 ```
 
 The reply is validated like banter. Each line must come from a known villager, pass the same clean/reject
-filter, and at least two must survive (a missing one is filled with that villager's canned line). The title and
-the closing words are filtered too. The closing words must speak *to* you; anything with a guessed he/she pronoun
-is replaced by the canned one. If the LLM fails entirely, `ENDING_FALLBACK` in `characters.js` plays instead.
+filter, and at least two must survive (a missing one is filled with that villager's canned line). The title,
+narration and closing words are filtered too. The narration and closing words must speak *to* you; anything with
+a guessed he/she pronoun is replaced by the canned one. If the LLM fails entirely, `ENDING_FALLBACK` in
+`characters.js` plays instead.
 
-The villagers then deliver their lines one by one: lanterns and confetti for the good ending, turned backs and
-a darker vignette for the bad one. Last comes an **ending card** with the title, the shared farewell, your stats,
-each villager's last memory of you, and which model wrote it and how fast.
+### The ending film
+
+`endings.js` plays the finale as a short film, about 35 seconds:
+
+1. **Letterbox bars** slide in, the HUD fades out, the music switches to *finale* or *farewell*, fade to black.
+2. **The sky turns** while the screen is black: a pink-and-gold sunset with glowing windows and lamps (good), or
+   storm clouds, fog and rain (bad; the sky starts turning grey as soon as the bad ending is earned).
+3. **Establishing crane shot** over the village while the LLM's **narration** is typed on screen.
+4. **A close-up per villager**, with a slow push-in, their face and body language from the LLM's `emotion`, and
+   their speech typed as a subtitle in the letterbox. In the bad ending each one turns their back when they
+   finish, a plaza lamp flickers out, and the rain gets heavier.
+5. **The climax.** Good: everyone dances, 56 sky lanterns rise, fireworks burst, and the camera cranes up after
+   the lanterns while the shared farewell appears. Bad: a lightning flash and thunder, the villagers walk home
+   in the rain, the ferry horn sounds, and the camera pulls slowly up and away, leaving you alone in the plaza.
+6. **Title reveal** ("★ GOOD ENDING ★ / A Night of Light"), then the ending card.
+
+**Why it doesn't lag:**
+
+- **No waiting on the LLM.** The request starts when the ending is earned, and the first shot runs about 6
+  seconds. The text is almost always ready in time; if not, the villagers show "…" until it arrives.
+- **No shader compiles mid-film.** Rain, lanterns, glows and fireworks are built once at load and their shaders
+  are compiled up front (`warm()`). The sunset and storm only change uniform and colour values: no new lights,
+  because adding a light would recompile every material. The browser test checks `renderer.info.programs`
+  before and after both films: 23 programs before, 23 after.
+- **Few draw calls.** All the effects live in a small overlay scene with 4 draw calls: rain as line segments
+  animated in the vertex shader, sky lanterns as one instanced mesh plus one glow sprite cloud, and 1,400 firework
+  and confetti sparks in a single point cloud updated from flat typed arrays. That scene skips the outline pass.
+- **Cheap UI motion.** Letterbox, title and flash are CSS transforms and opacity only.
 
 - Good ending: **Keep playing** (it won't replay while you still qualify) or **Start a new story** (⟲).
 - Bad ending: **Ask for one more chance** (everyone softens to −4 and the bad ending can be earned again) or
@@ -763,3 +828,37 @@ each villager's last memory of you, and which model wrote it and how fast.
 - Endings reached are kept as trophies even through a reset.
 
 Developer shortcut (browser console): `game.endings.play('good')` or `game.endings.play('bad')`.
+
+---
+
+## 15. What the villagers can see
+
+The villagers know what you look like and what you're doing, not just what you say. You pick a **colour, hat and
+accessory** on the start screen or in the 👕 wardrobe (**C**): 8 colours, 7 hats (including none), 6 extras.
+`look-data.js` holds the choices and their descriptions and is shared by the game and the Worker, so the
+prompt describes exactly what's drawn on screen. The client sends only ids and flags
+(`{look: {color: 'mint', hat: 'tophat', extra: 'bowtie'}, holding: 'muffin', wet: true, pose: 'ground', moving: 'walking'}`,
+plus `facing` per villager); the Worker validates every value against fixed lists and writes the words:
+
+```text
+WHAT YOU CAN SEE
+- Sam: a round mint green bean wearing a tall black top hat with a red band and a red bow tie, holding one of Biscuit's muffins and dripping wet from the pond.
+- Sam is 2 meters away, looking right at you, walking around.
+- Mags is in her flower garden; Quill is by his workbench and block tower.
+```
+
+If you're more than 22 m away, a villager only sees "a small mint green shape". Each villager's own look is in
+their system prompt too ("What you look like: a small periwinkle-blue bean with brass goggles…"), along with a
+short description of each neighbor, so they can answer "what's that on your head?". The rule that goes with it:
+*use what you can see when it matters or when asked, never invent colours, clothes or items, and keep comments
+about looks friendly or gently teasing.*
+
+**Changing your look in front of them** sends an `outfit` event (once per 12 s) describing the change ("they turned
+from coral orange to mint green and swapped a backwards blue baseball cap for a tall black top hat"), and the
+nearest villager who can see you comments on it. Live test: after switching to grape purple with a viking helmet
+and a cape, Biscuit said *"Wow, you're wearing a hero cape! You must be feeling heroic today!"*, and when asked
+"what colour am I and what is on my head?" she answered *"You're a lovely grape purple, and that's a big horned
+viking helmet on your head!"*
+
+Cost: the WHAT YOU CAN SEE block adds about 80 tokens per villager line (about 0.3 neurons).
+

@@ -7,6 +7,7 @@
 
 import { CHARACTERS, ITEM_NAMES, NPC_IDS } from './characters.js';
 import { MINIGAMES, SABOTAGE, fill } from '../public/js/minigame-data.js';
+import { COLORS, describeLook, describeChange } from '../public/js/look-data.js';
 
 export const EMOTIONS = ['happy', 'excited', 'love', 'neutral', 'confused', 'sad', 'annoyed', 'angry', 'scared', 'embarrassed', 'smug'];
 export const ACTIONS = ['none', 'nod', 'shake_head', 'jump', 'spin', 'dance', 'approach', 'step_back', 'turn_away', 'run_away', 'follow', 'bonk_back'];
@@ -30,14 +31,15 @@ export const REACTION_SCHEMA = {
 const SCALE = { type: 'integer', minimum: 1, maximum: 5 };
 export const CONTEST_SCHEMA = {
   type: 'object',
-  properties: { creativity: SCALE, effort: SCALE, rude: SCALE, ...REACTION_SCHEMA.properties },
-  required: ['creativity', 'effort', 'rude', ...REACTION_SCHEMA.required],
+  properties: { creativity: SCALE, effort: SCALE, rude: SCALE, ...REACTION_SCHEMA.properties, tip: { type: 'string' } },
+  required: ['creativity', 'effort', 'rude', ...REACTION_SCHEMA.required, 'tip'],
 };
 
 // The finale: one call writes all three villagers' farewell lines plus a storybook epilogue.
 export const ENDING_SCHEMA = {
   type: 'object',
   properties: {
+    narration: { type: 'string' },
     title: { type: 'string' },
     lines: {
       type: 'array',
@@ -53,7 +55,7 @@ export const ENDING_SCHEMA = {
     },
     epilogue: { type: 'string' },
   },
-  required: ['title', 'lines', 'epilogue'],
+  required: ['narration', 'title', 'lines', 'epilogue'],
 };
 
 export const BANTER_SCHEMA = {
@@ -119,13 +121,14 @@ function hardRules(name) {
 export function characterSystemPrompt(id) {
   const c = CHARACTERS[id];
   const rel = Object.entries(c.relationships)
-    .map(([k, v]) => '- ' + CHARACTERS[k].name + ': ' + v.you)
+    .map(([k, v]) => '- ' + CHARACTERS[k].name + ' (' + CHARACTERS[k].looksShort + '): ' + v.you)
     .join('\n');
   return [
     'You are ' + c.name + ' (' + c.pronouns + '), ' + c.role + ' in Bonk Meadow, a small, sunny, cozy village meadow. You live ' + c.home + '.',
     '',
     'WHO YOU ARE',
     c.bio,
+    'What you look like: ' + c.looks + '.',
     'Personality: ' + c.personality,
     'How you talk: ' + c.voice,
     'You love: ' + c.likes + '.',
@@ -144,6 +147,7 @@ export function characterSystemPrompt(id) {
     '- Kindness warms you up. Meanness makes you hurt, annoyed, or wary, in your own style. Stay proportionate: one bonk is annoying, not a tragedy.',
     '- Your feelings about the player carry over. If they have been mean, forgive slowly; an apology helps. If they have been kind, be warmer.',
     '- You may talk to or about the other villagers when they are nearby, and react to what they just said.',
+    '- You can SEE the player. WHAT YOU CAN SEE lists their colour, what they are wearing and holding, and what they are doing. Notice it when it matters (a new hat, a muffin in their hand, dripping wet, standing on a roof) and answer questions about looks from it. Never invent colours, clothes or items that are not listed. Comments about looks stay friendly or gently teasing.',
     '- Vary your wording. Do not repeat your earlier lines.',
     '',
     hardRules(c.name),
@@ -154,7 +158,7 @@ export function characterSystemPrompt(id) {
     '- emotion: one of ' + EMOTIONS.join(', ') + '.',
     '- action: what your body does: one of ' + ACTIONS.join(', ') + '. Use bonk_back (playfully bonk them back with your own foam mallet) only right after they bonked or hit you. Use run_away only if truly frightened or very upset.',
     '- affinity_change: an integer from -3 to 3 for how this moment changes your feelings about the player. Kind = positive, mean = negative, small talk = 0. Use +-2 or +-3 only for big moments.',
-    '- remember: a short first-person note (max 12 words) if this moment is worth remembering later, e.g. "They watered my moonpetals without being asked." Otherwise "".',
+    '- remember: a short first-person note (max 12 words) if this moment is worth remembering later, e.g. "They watered my moonpetals without being asked." Call the player by name or "they", never he or she. Otherwise "".',
   ].join('\n');
 }
 
@@ -227,6 +231,10 @@ export function describeEvent(ev, me, player) {
       return player + ' took a muffin from ' + (me === 'biscuit' ? 'YOUR' : "Biscuit's") + ' stall' + times + '.';
     case 'eat':
       return player + ' ate ' + item(ev.item) + times + '.';
+    case 'outfit': {
+      const change = describeChange(ev.prev, ev.look);
+      return player + ' just changed their look' + (change.length ? ': they ' + joinAnd(change) : '') + '. Now they are ' + describeLook(ev.look) + '. React to something specific about the new look.';
+    }
     case 'toss_pond':
       return player + ' threw ' + item(ev.item) + ' into the lily pond. Splash.';
     case 'minigame': {
@@ -264,13 +272,43 @@ function sceneBlock(req, me) {
   const mem = st.memories?.length ? st.memories.map((m) => '- ' + m).join('\n') : '- Nothing yet.';
   return [
     'RIGHT NOW',
-    '- You are ' + placeFor(st.place, me) + '. ' + req.player + ' is about ' + Math.round(st.dist ?? 3) + ' meters away.',
+    '- You are ' + placeFor(st.place, me) + '.',
     '- Also close enough to hear: ' + (nearby.length ? nearby.join(', ') : 'nobody else') + '.',
     '- ' + poss('quill', me) + ' tower is ' + tower + '. ' + poss('mags', me) + ' garden is ' + garden + '. ' + poss('quill', me) + (req.world.cogReturned ? ' brass cog has been found and returned.' : ' brass cog is still lost somewhere in the meadow.'),
     '- Your feelings about ' + req.player + ': ' + affinityLabel(st.affinity ?? 0) + ' (' + (st.affinity ?? 0) + ' on a scale from -10 to 10).',
     'What you remember about ' + req.player + ':',
     mem,
+    '',
+    seeBlock(req, me),
   ].join('\n');
+}
+
+// What this villager can see right now: the player's look (from look-data.js, so it matches the screen),
+// what they're holding and doing, and where the other villagers are. Only enums travel from the client.
+const PRONOUN = { biscuit: 'her', mags: 'her', quill: 'his' };
+const joinAnd = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
+function seeBlock(req, me) {
+  const pc = req.pc;
+  const st = req.npcs[me] || {};
+  const P = req.player;
+  const dist = Math.round(st.dist ?? 3);
+  const out = ['WHAT YOU CAN SEE'];
+  if (dist > 22) out.push('- ' + P + ' is far away (' + dist + ' meters). You can only make out a small ' + COLORS[pc.look.color].name + ' shape.');
+  else {
+    const bits = [pc.holding ? 'holding ' + item(pc.holding) : 'carrying a squeaky pink foam mallet'];
+    if (pc.boots) bits.push("wearing Quill's bouncy spring boots");
+    if (pc.wet) bits.push('dripping wet from the pond');
+    out.push('- ' + P + ': ' + describeLook(pc.look) + ', ' + joinAnd(bits) + '.');
+    const pose = { air: 'in the middle of a jump', high: 'standing up high on top of something', water: 'splashing around in the lily pond' }[pc.pose];
+    const doing = { still: 'standing still', walking: 'walking around', running: 'running around' }[pc.moving];
+    out.push('- ' + P + ' is ' + dist + ' meters away' + (st.facing ? ', looking right at you' : '') + ', ' + (pose || doing) + '.');
+  }
+  const others = NPC_IDS.filter((id) => id !== me).map((id) => {
+    const text = (PLACES[req.npcs[id]?.place] || PLACES.meadow).replace(nameOf(id) + "'s", PRONOUN[id]);
+    return nameOf(id) + ' is ' + text;
+  });
+  out.push('- ' + others.join('; ') + '.');
+  return out.join('\n');
 }
 
 function transcriptBlock(req) {
@@ -291,7 +329,10 @@ export function buildReactionMessages(req, me, prior) {
       '\n- "creativity": 1 = bland or no real idea, 3 = a decent idea, 5 = wildly imaginative, funny or vivid' +
       '\n- "effort": 1 = one or two words, 3 = a full sentence, 5 = rich, specific detail' +
       '\n- "rude": does the text insult or mock you? 1 = not at all, 3 = some teasing, 5 = clearly insulting' +
-      '\nTHEN react in character: your words can grumble or gush, but your numbers stay honest. Your "say" reacts to the entry itself; affinity_change should match how much you liked it.'
+      '\nPractice entries from OTHER visitors, only to calibrate your numbers (never mention them): ' + MINIGAMES[contest.game].anchors.map(([t, c, e]) => '[' + t + '] = creativity ' + c + ', effort ' + e).join('; ') + '.' +
+      '\nTHEN react in character: your words can grumble or gush, but your numbers stay honest. Your "say" reacts to the entry itself and must match your scores: if creativity and effort are 4 or 5 you are clearly impressed (in your own style), if they are 1 or 2 you clearly are not. ' + (MINIGAMES[contest.game].impressed || '') + ' affinity_change should match how much you liked it.' +
+      '\nLAST, "tip": one short sentence (max 20 words) in your own voice telling ' + req.player + ' the single best way to score higher next time, or what you loved most if it was great.' +
+      '\n\n' + req.player.toUpperCase() + "'S ENTRY, the only one you score and react to: " + (contest.blocked ? '[blocked: something inappropriate]' : '<<<' + contest.text + '>>>')
     : '';
   const user = [
     sceneBlock(req, me),
@@ -301,7 +342,7 @@ export function buildReactionMessages(req, me, prior) {
     'WHAT JUST HAPPENED',
     events + others + judge,
     '',
-    'Reply as ' + nameOf(me) + ' with the JSON object only' + (contest ? ', starting with "creativity", "effort" and "rude".' : '.'),
+    'Reply as ' + nameOf(me) + ' with the JSON object only' + (contest ? ', starting with "creativity", "effort" and "rude", and ending with "tip".' : '.'),
   ].join('\n');
   return [
     { role: 'system', content: characterSystemPrompt(me) },
@@ -342,11 +383,11 @@ export function buildBanterMessages(req) {
     '{"lines": [{"speaker": "' + a + '", "say": "...", "emotion": "..."}, {"speaker": "' + b + '", "say": "...", "emotion": "..."}], "gossip": ""}',
     '- speaker: "' + a + '" or "' + b + '".',
     '- emotion: one of ' + EMOTIONS.join(', ') + '.',
-    '- gossip: if ' + A + ' told ' + B + ' something about ' + req.player + ' that ' + B + ' did not know, a short note from ' + B + "'s point of view (max 12 words), e.g. \"" + A + ' says ' + req.player + ' was kind to them."; otherwise "".',
+    '- gossip: if ' + A + ' told ' + B + ' something about ' + req.player + ' that ' + B + ' did not know, a short note from ' + B + "'s point of view (max 12 words), e.g. \"" + A + ' says ' + req.player + ' was kind to them." (call ' + req.player + ' by name or "they", never he or she); otherwise "".',
   ].join('\n');
   const tower = req.world.tower === 'toppled' ? 'knocked over' : 'standing';
   const user = [
-    'SCENE: ' + A + ' and ' + B + ' are chatting ' + (PLACES[req.npcs[a]?.place] || PLACES.meadow) + '. ' + req.player + ' is ' + Math.round(req.npcs[a]?.dist ?? 8) + ' meters away and might overhear.',
+    'SCENE: ' + A + ' and ' + B + ' are chatting ' + (PLACES[req.npcs[a]?.place] || PLACES.meadow) + '. ' + req.player + ' (' + describeLook(req.pc.look) + ') is ' + Math.round(req.npcs[a]?.dist ?? 8) + ' meters away and might overhear.',
     "Quill's tower is " + tower + ". Mags's garden has " + req.world.garden.trampled + ' squashed flowers.' + (req.world.cogReturned ? " Quill's cog was returned." : " Quill's cog is still lost."),
     affinityLabelOf(A, req.npcs[a]?.affinity ?? 0, req.player),
     A + ' remembers about ' + req.player + ': ' + quoteList(memA),
@@ -376,8 +417,8 @@ export function buildEndingMessages(req) {
     '',
     good ? 'THIS IS THE GOOD ENDING.' : 'THIS IS THE BAD ENDING.',
     good
-      ? 'The visitor, ' + P + ', has won the hearts of all three villagers. They throw a lantern festival in the plaza in ' + P + "'s honor and make them an honorary villager. Each villager gives a short, heartfelt toast in their own voice, thanking " + P + ' for something specific they remember.'
-      : 'The visitor, ' + P + ', has been so mean that all three villagers are upset. They gather in the plaza and, one by one, firmly but kindly ask ' + P + ' to leave on the evening ferry. Each names something specific they remember. They are disappointed and sad, never cruel: no insults, no threats. Leave a door open: if ' + P + ' truly changes, they might be welcome back someday.',
+      ? 'The visitor, ' + P + ', has won the hearts of all three villagers. This is the emotional climax of the whole story. At sunset the plaza fills with lanterns, and the villagers make ' + P + ' an honorary villager of Bonk Meadow. Each villager gives a heartfelt toast in their own voice, thanking ' + P + ' for something specific they remember. Let the toasts build: Biscuit is overflowing, Mags finally drops her guard, and Quill is last and most moved.'
+      : 'The visitor, ' + P + ', has been so mean that all three villagers are upset. This is the sad climax of the whole story. Storm clouds roll in and it begins to rain as the villagers gather in the plaza and, one by one, ask ' + P + ' to leave on the evening ferry. Each names something specific they remember and how it made them feel. They are hurt and disappointed, never cruel: no insults, no threats. Let it build: Biscuit is heartbroken, Mags is cold and final, and Quill, last, can barely get the words out. Leave a door open: if ' + P + ' truly changes, they might be welcome back someday.',
     '',
     'RULES',
     '- Family-friendly. No swearing, slurs, sexual content, gore, or real-world politics.',
@@ -385,16 +426,17 @@ export function buildEndingMessages(req) {
     '- Exactly three lines, in this order: biscuit, mags, quill. Each is 1 or 2 sentences, at most 40 words, spoken words only (no *actions*, no emojis, no name prefix).',
     '- Each villager mentions at least one specific memory of ' + P + ' from the notes below, in their own words.',
     '- epilogue: one or two sentences the three villagers say TOGETHER at the very end, speaking as "we" directly to the player as "you", at most 40 words; ' + (good ? 'warm and celebratory (for example "We will keep a lantern lit for you, always.").' : 'sad but hopeful, leaving the door open (for example "If you ever truly change, the ferry runs both ways.").'),
-    '- title: a short ending title of 2 to 5 words.',
+    '- narration: one or two sentences of cinematic narration that opens the scene before anyone speaks, in the second person ("you"), describing the sky, the light and the mood as you walk into the plaza, at most 35 words. Do not describe the villagers.',
+    '- title: a short, dramatic ending title of 2 to 5 words.',
     '',
     'REPLY WITH ONLY THIS JSON OBJECT:',
-    '{"title": "...", "lines": [{"speaker": "biscuit", "say": "...", "emotion": "..."}, {"speaker": "mags", "say": "...", "emotion": "..."}, {"speaker": "quill", "say": "...", "emotion": "..."}], "epilogue": "We ..."}',
+    '{"narration": "...", "title": "...", "lines": [{"speaker": "biscuit", "say": "...", "emotion": "..."}, {"speaker": "mags", "say": "...", "emotion": "..."}, {"speaker": "quill", "say": "...", "emotion": "..."}], "epilogue": "We ..."}',
     '- emotion: one of ' + EMOTIONS.join(', ') + '.',
   ].join('\n');
   const s = req.stats;
   const helped = [s.quests.muffin && "shared Biscuit's muffins", s.quests.garden && "watered Mags's garden", s.quests.cog && "returned Quill's lost cog"].filter(Boolean);
   const user = [
-    'THE VISITOR: ' + P,
+    'THE VISITOR: ' + P + ', ' + describeLook(req.pc.look) + '.',
     ...NPC_IDS.map((id) => {
       const n = req.npcs[id];
       return '- ' + affinityLabelOf(nameOf(id), n.affinity, P) + ' ' + nameOf(id) + ' remembers: ' + quoteList(n.memories);

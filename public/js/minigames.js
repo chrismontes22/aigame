@@ -317,12 +317,18 @@ export class Minigames {
     this.speak(m.host.id, fill(def.intro, { topic }));
     this.contestShown = m;
     this.contestEl.className = m.host.id;
+    const host = NAMES[m.host.id];
+    // spell out what the judge wants: the same criteria the LLM is given, in player terms
     this.contestEl.innerHTML =
-      '<div class="mg-c-head">' + def.icon + ' ' + esc(def.name) + ' <span>with ' + NAMES[m.host.id] + '</span></div>' +
+      '<div class="mg-c-head">' + def.icon + ' ' + esc(def.name) + ' <span>with ' + host + '</span></div>' +
       '<div class="mg-c-topic"><span>' + TOPIC_LABEL[m.id] + '</span>' + esc(topic) + '</div>' +
-      '<form class="mg-c-form"><textarea maxlength="180" rows="3" placeholder="' + esc(def.prompt) + '"></textarea>' +
+      '<div class="mg-c-look"><b>' + host + ' is looking for</b><ul>' + def.looking.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' +
+      '<form class="mg-c-form"><textarea maxlength="180" rows="3" placeholder="' + esc(fill(def.prompt, { topic })) + '"></textarea>' +
+      '<div class="mg-c-meta"><button type="button" class="mg-c-ex">💡 Show an example</button><span class="mg-c-count">0 / 180</span></div>' +
+      '<div class="mg-c-ex-text" hidden>“' + esc(def.example) + '”</div>' +
       '<div class="mg-c-btns"><button type="submit">Submit (Enter)</button><button type="button" class="ghost">Never mind (Esc)</button></div></form>' +
-      '<div class="mg-c-tip">' + NAMES[m.host.id] + ' reads it and rates it live (LLM), in character. 😈 ' + esc(def.mean) + '</div>';
+      '<div class="mg-c-rules">' + host + ' judges it live (LLM) on 🎨 <b>creativity</b> (counts most), ✍️ <b>detail</b> and 💛 <b>kindness</b>. <b>7 or more out of 10 wins.</b></div>' +
+      '<div class="mg-c-tip">😈 ' + esc(def.mean) + '</div>';
     this.contestEl.hidden = false;
     this.game.typing = true;
     const ta = this.contestEl.querySelector('textarea');
@@ -341,6 +347,13 @@ export class Minigames {
       }
     });
     this.contestEl.querySelector('.ghost').addEventListener('click', () => this.cancelContest(m));
+    const count = this.contestEl.querySelector('.mg-c-count');
+    ta.addEventListener('input', () => (count.textContent = ta.value.length + ' / 180'));
+    this.contestEl.querySelector('.mg-c-ex').addEventListener('click', (e) => {
+      this.contestEl.querySelector('.mg-c-ex-text').hidden = false;
+      e.currentTarget.hidden = true;
+      ta.focus();
+    });
     setTimeout(() => ta.focus(), 30);
   }
 
@@ -358,6 +371,7 @@ export class Minigames {
     m.waitUntil = this.game.time + 25;
     ta.blur();
     this.game.typing = false;
+    for (const el of this.contestEl.querySelectorAll('.mg-c-look, .mg-c-rules')) el.remove();
     const judging = document.createElement('div');
     judging.innerHTML = '<div class="mg-c-entry">“' + esc(text) + '”</div><div class="mg-c-wait">⚖️ ' + NAMES[m.host.id] + ' is judging <span class="dots"><i></i><i></i><i></i></span></div>';
     this.contestEl.querySelector('form').replaceWith(judging);
@@ -415,7 +429,9 @@ export class Minigames {
         const sc = r.scores;
         wait.innerHTML =
           '<div class="stars">' + '★'.repeat(rating) + '<span>' + '★'.repeat(10 - rating) + '</span></div><b>' + rating + '/10</b> · ' + verdict +
-          (sc ? '<div class="subs">🎨 creativity ' + sc.creativity + '/5 · ✍️ effort ' + sc.effort + '/5 · 💛 kindness ' + sc.kindness + '/5</div>' : '');
+          (sc ? '<div class="subs">🎨 creativity ' + sc.creativity + '/5 · ✍️ detail ' + sc.effort + '/5 · 💛 kindness ' + sc.kindness + '/5</div>' : '') +
+          (r.tip ? '<div class="mg-c-advice"><b>💡 ' + NAMES[m.host.id] + "'s tip</b> " + esc(r.tip) + '</div>' : '') +
+          '<div class="mg-c-close">click to close</div>';
       }
     }
     if (rating >= 7) sfx.good();
@@ -424,7 +440,7 @@ export class Minigames {
       if (this.contestShown === m) this.contestEl.hidden = true;
     };
     this.contestEl.onclick = hide;
-    setTimeout(hide, 5500);
+    setTimeout(hide, r?.tip ? 11000 : 6500);
   }
 
   // ---------- helpers ----------

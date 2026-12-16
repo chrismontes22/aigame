@@ -18,7 +18,8 @@ npm run dev            # http://localhost:8787  (uses the Workers AI binding rem
 ```
 
 Play: WASD to move, Space to jump, Enter to talk, E to interact, F to bonk or throw, H to wave, Q to eat,
-G to play a minigame with the villager next to you, and the backtick key (or the 🧠 button) for the LLM dev panel.
+G to play a minigame with the villager next to you, C for the wardrobe (the villagers notice your look), and the
+backtick key (or the 🧠 button) for the LLM dev panel. Music plays at all times; 🔊 silences everything.
 
 ### Local dev without `wrangler login` (REST mode)
 
@@ -85,10 +86,12 @@ public/                   the game (static, no build step)
   js/dialogue.js          LLM client: events, batching, streaming, banter, fallbacks
   js/minigames.js         the G menu, 6 action minigames, 3 LLM-judged contests
   js/minigame-data.js     minigame text and rules, shared with the Worker (src/ imports it)
-  js/endings.js           good/bad ending triggers, plaza cutscene, ending card
+  js/endings.js           good/bad ending triggers, the ending film (camera shots, sky, rain, lanterns, fireworks), card
+  js/look-data.js         player colours, hats, accessories and their descriptions, shared with the Worker
+  js/wardrobe.js          the look picker (start screen and the C wardrobe)
   js/world.js             gameplay places: bakery, garden, tower, pond, collisions
   js/env.js               the look: sky, water shader, ground, wind-blown grass, trees, cottages
-  js/music.js / audio.js  generative mood-following soundtrack / sound effects (no audio files)
+  js/music.js / audio.js  generative soundtrack that follows mood and scene / sound effects (no audio files)
   js/rig.js               procedural cel-shaded characters, faces, emotes
   js/npc.js / player.js   villager behaviour and actions / player controller
   js/items.js / fx.js     muffins, flowers, cog, watering can / particles

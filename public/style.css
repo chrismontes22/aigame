@@ -201,7 +201,6 @@ body:not(.playing) #hud, body:not(.playing) #bubbles { display: none; }
 /* ---------- endings ---------- */
 #ending-fade { position: fixed; inset: 0; background: #1f1a2e; opacity: 0; pointer-events: none; transition: opacity 0.65s; z-index: 40; }
 #ending-fade.on { opacity: 1; }
-#ending-caption { position: fixed; top: 22px; left: 50%; transform: translateX(-50%); font-size: 28px; font-weight: 800; color: #fff; text-shadow: 0 3px 0 var(--ink), 0 0 14px rgba(31, 26, 46, 0.7); z-index: 24; white-space: nowrap; pointer-events: none; animation: mg-fade 0.8s ease-out; }
 @keyframes mg-fade { from { opacity: 0; } to { opacity: 1; } }
 body.ending-good #vignette { background: radial-gradient(ellipse at 50% 45%, rgba(255, 200, 120, 0) 45%, rgba(255, 130, 60, 0.32) 100%); }
 body.ending-bad #vignette { background: radial-gradient(ellipse at 50% 45%, rgba(0, 0, 0, 0) 30%, rgba(20, 14, 40, 0.68) 100%); }
@@ -230,3 +229,58 @@ body.ending-good #quests, body.ending-bad #quests, body.ending-good #karma, body
   #rel-panel { width: 200px; }
   #hint { display: none; }
 }
+
+/* ---------- look picker (start screen + wardrobe) ---------- */
+.lk-picker, .wd-picker { display: grid; gap: 6px; margin: 0 0 12px; }
+.lk-row { display: flex; align-items: center; gap: 8px; }
+.lk-label { width: 52px; font-size: 12.5px; font-weight: 800; text-align: right; opacity: 0.75; }
+.lk-opts { display: flex; flex-wrap: wrap; gap: 4px; }
+#start .lk-opts button, #wardrobe .lk-opts button { color: var(--ink); margin: 0; }
+.lk-opts button, #start .lk-opts button { min-width: 32px; height: 32px; padding: 0 4px; font-size: 17px; line-height: 1; border: 2.5px solid var(--ink); border-radius: 9px; background: #fff; cursor: pointer; box-shadow: 0 2px 0 rgba(31, 26, 46, 0.25); }
+.lk-opts button i { display: block; width: 20px; height: 20px; margin: auto; border-radius: 50%; border: 2px solid rgba(31, 26, 46, 0.35); }
+.lk-opts button.on, #start .lk-opts button.on { background: #ffe680; transform: translateY(-2px); box-shadow: 0 4px 0 var(--ink); }
+.lk-opts button:hover, #start .lk-opts button:hover { background: #fff6c8; }
+#wardrobe { position: fixed; right: 18px; top: 70px; z-index: 30; padding: 12px 14px; background: var(--paper); border: 3px solid var(--ink); border-radius: 16px; box-shadow: 0 6px 0 rgba(31, 26, 46, 0.3); animation: mg-fade 0.25s ease-out; }
+#wardrobe .wd-head { font-weight: 800; font-size: 16px; margin-bottom: 8px; }
+#wardrobe .wd-head span { font-weight: 600; font-size: 12px; opacity: 0.6; margin-left: 6px; }
+#wardrobe .wd-done { width: 100%; }
+
+/* ---------- contest: what the judge wants ---------- */
+.mg-c-look { margin: 8px 0; padding: 7px 10px; border: 2px dashed rgba(31, 26, 46, 0.35); border-radius: 10px; background: rgba(255, 255, 255, 0.7); font-size: 13.5px; }
+.mg-c-look ul { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.mg-c-look li::before { content: '✓ '; color: var(--good); font-weight: 800; }
+.mg-c-meta { display: flex; justify-content: space-between; align-items: center; margin: 4px 0; font-size: 12px; }
+.mg-c-ex { padding: 2px 8px; font-size: 12px; background: #fff6c8; }
+.mg-c-count { opacity: 0.6; font-weight: 700; }
+.mg-c-ex-text { font-size: 13px; font-style: italic; opacity: 0.8; margin: 2px 0 6px; padding: 6px 10px; background: rgba(255, 246, 200, 0.7); border-radius: 8px; }
+.mg-c-rules { font-size: 12.5px; margin-top: 6px; line-height: 1.4; }
+.mg-c-advice { margin-top: 8px; padding: 7px 10px; font-size: 13.5px; font-weight: 600; text-align: left; background: #fff; border: 2px solid var(--ink); border-radius: 10px; }
+.mg-c-advice b { display: block; font-size: 12px; opacity: 0.7; }
+.mg-c-close { margin-top: 6px; font-size: 11px; opacity: 0.5; }
+
+/* ---------- cinematic endings (CSS transforms and opacity only: cheap to animate) ---------- */
+#hud, #bubbles { transition: opacity 0.6s; }
+body.cine #hud, body.cine #bubbles { opacity: 0; pointer-events: none; }
+.cine-bar { position: fixed; left: 0; right: 0; height: 12vh; background: #0d0b14; z-index: 26; pointer-events: none; transition: transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
+#cine-top { top: 0; transform: translateY(-100%); }
+#cine-bot { bottom: 0; transform: translateY(100%); display: flex; align-items: center; justify-content: center; }
+body.cine #cine-top, body.cine #cine-bot { transform: none; }
+.cine-sub { max-width: min(900px, 90vw); color: #fff; font-size: clamp(15px, 2.2vw, 21px); line-height: 1.35; text-align: center; font-weight: 600; }
+.cine-sub b { display: block; font-size: 0.68em; letter-spacing: 0.2em; text-transform: uppercase; margin-bottom: 3px; }
+.cine-sub.biscuit b { color: #ffc27a; }
+.cine-sub.mags b { color: #6fe0d6; }
+.cine-sub.quill b { color: #aab8ff; }
+#cine-narr { position: fixed; left: 50%; bottom: 16vh; transform: translateX(-50%); width: min(760px, 88vw); text-align: center; color: #fff; font: italic 600 clamp(17px, 2.4vw, 24px) / 1.45 Georgia, 'Times New Roman', serif; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.85); z-index: 27; pointer-events: none; }
+#cine-narr.epi { bottom: auto; top: 20vh; font-size: clamp(20px, 3vw, 30px); }
+#cine-title { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 28; pointer-events: none; opacity: 0; color: #fff; text-align: center; }
+#cine-title.show { animation: cine-title 3.4s ease-out forwards; }
+#cine-title small { font-weight: 800; letter-spacing: 0.4em; font-size: clamp(12px, 1.6vw, 16px); }
+#cine-title div { font: 700 clamp(34px, 6vw, 72px) / 1.1 Georgia, 'Times New Roman', serif; margin-top: 10px; padding: 0 4vw; text-shadow: 0 4px 24px rgba(0, 0, 0, 0.6); }
+#cine-title.good small { color: #ffd76a; }
+#cine-title.good div { color: #fff2c4; text-shadow: 0 0 30px rgba(255, 190, 90, 0.85), 0 4px 20px rgba(0, 0, 0, 0.5); }
+#cine-title.bad small { color: #9fb0ff; }
+#cine-title.bad div { color: #dfe6ff; }
+@keyframes cine-title { 0% { opacity: 0; transform: scale(1.12); } 22% { opacity: 1; transform: scale(1); } 82% { opacity: 1; transform: scale(0.98); } 100% { opacity: 0; transform: scale(0.97); } }
+#ending-flash { position: fixed; inset: 0; background: #eef3ff; opacity: 0; pointer-events: none; z-index: 29; }
+#ending-flash.go { animation: cine-flash 1.2s ease-out; }
+@keyframes cine-flash { 0% { opacity: 0; } 5% { opacity: 0.9; } 12% { opacity: 0.1; } 18% { opacity: 0.65; } 100% { opacity: 0; } }

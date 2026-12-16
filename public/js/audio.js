@@ -103,6 +103,23 @@ export const sfx = {
   good: () => [784, 1046].forEach((f, i) => tone({ f0: f, dur: 0.15, vol: 0.18, delay: i * 0.08 })),
   bad: () => [330, 247].forEach((f, i) => tone({ type: 'triangle', f0: f, dur: 0.2, vol: 0.18, delay: i * 0.1 })),
   pop: () => tone({ f0: 420, f1: 840, dur: 0.06, vol: 0.15 }),
+  // ending sounds
+  whoosh: () => noise({ dur: 0.7, vol: 0.12, freq: 900, q: 0.6 }),
+  firework: () => {
+    noise({ dur: 0.5, vol: 0.32, freq: 500, q: 0.4 });
+    for (let i = 0; i < 6; i++) noise({ dur: 0.05, vol: 0.12, freq: 2500 + Math.random() * 3000, delay: 0.15 + Math.random() * 0.5 });
+  },
+  thunder: () => {
+    noise({ dur: 2.6, vol: 0.55, freq: 90, q: 0.5 });
+    noise({ dur: 1.2, vol: 0.3, freq: 220, q: 0.6, delay: 0.08 });
+  },
+  horn: (delay = 0) => {
+    tone({ type: 'sawtooth', f0: 98, dur: 1.7, vol: 0.13, delay });
+    tone({ type: 'sawtooth', f0: 147, dur: 1.7, vol: 0.07, delay });
+    tone({ type: 'sine', f0: 49, dur: 1.8, vol: 0.2, delay });
+  },
+  reveal: (good) =>
+    (good ? [523, 659, 784, 1046, 1318] : [440, 349, 294, 220]).forEach((f, i) => tone({ type: 'triangle', f0: f, dur: good ? 0.9 : 1.3, vol: 0.13, delay: i * (good ? 0.09 : 0.22) })),
 };
 
 // Animal-crossing-style babble: one blip per syllable-ish chunk, in each villager's voice.

@@ -16,7 +16,7 @@ const CLIENT_FALLBACK = {
   mags: ['Hm.', "Kid. I'm thinking."],
   quill: ['O-oh! Sorry, I was calculating something.', 'Fascinating. Truly.'],
 };
-const UNIQUE = new Set(['say', 'minigame', 'contest']); // never merged with similar events
+const UNIQUE = new Set(['say', 'minigame', 'contest', 'outfit']); // never merged with similar events
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const xz = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -74,10 +74,34 @@ export class Dialogue {
     return true;
   }
 
+  // What the villagers can see of you: your look and what you're doing (enums only; the server words it)
+  playerPayload() {
+    const g = this.game;
+    const P = g.player;
+    const speed = Math.hypot(P.vel.x, P.vel.z);
+    const inPond = g.world.pond.contains(P.pos.x, P.pos.z) && P.pos.y < 0.6;
+    return {
+      name: state.playerName,
+      look: state.look,
+      holding: P.holding?.kind || null,
+      boots: P.jumpVel > 10,
+      wet: g.time < (P.wetUntil || 0),
+      pose: inPond ? 'water' : !P.onGround ? 'air' : P.pos.y > 1.2 ? 'high' : 'ground',
+      moving: speed > 7 ? 'running' : speed > 1 ? 'walking' : 'still',
+    };
+  }
+
   npcPayload(heardSet) {
     const out = {};
+    const P = this.game.player;
+    const fx = Math.sin(P.yaw);
+    const fz = Math.cos(P.yaw);
     for (const n of this.game.npcList) {
+      const dx = n.pos.x - P.pos.x;
+      const dz = n.pos.z - P.pos.z;
+      const d = Math.hypot(dx, dz) || 1;
       out[n.id] = {
+        facing: d < 12 && (fx * dx + fz * dz) / d > 0.75, // you're looking right at them
         dist: Math.round(xz(n.pos, this.game.player.pos) * 10) / 10,
         affinity: state.affinity[n.id],
         place: n.place,
@@ -100,7 +124,7 @@ export class Dialogue {
     const events = this.pending.splice(0, 6);
     const heard = new Set(events.flatMap((e) => e.heard));
     const payload = {
-      player: { name: state.playerName },
+      player: this.playerPayload(),
       events: events.map(({ heard, pos, ...e }) => e),
       npcs: this.npcPayload(heard),
       transcript: this.transcript.slice(-10),
@@ -252,7 +276,7 @@ export class Dialogue {
       const res = await fetch('/api/banter', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ player: { name: state.playerName }, pair: [A.id, B.id], npcs: this.npcPayload(new Set()), transcript: this.transcript.slice(-8), world: this.worldPayload() }),
+        body: JSON.stringify({ player: this.playerPayload(), pair: [A.id, B.id], npcs: this.npcPayload(new Set()), transcript: this.transcript.slice(-8), world: this.worldPayload() }),
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();

@@ -21,7 +21,7 @@
     <div id="karma"></div>
     <div id="topbar">
       <button id="help-btn" title="Controls">?</button>
-      <button id="music-btn" title="Music (M)">🎵</button>
+      <button id="wardrobe-btn" title="Wardrobe (C)">👕</button>
       <button id="mute-btn" title="All sound">🔊</button>
       <button id="dev-btn" title="LLM dev panel">🧠</button>
       <button id="reset-btn" title="Reset save">⟲</button>
@@ -62,7 +62,7 @@
       <span>H</span><span>wave</span>
       <span>G</span><span>play a minigame with the villager next to you</span>
       <span>`</span><span>LLM dev panel</span>
-      <span>M</span><span>music on/off</span>
+      <span>C</span><span>wardrobe: change your colour, hat and accessory (the villagers notice)</span>
     </div>
   </div>
 
@@ -76,12 +76,13 @@
         <div class="c mags"><b>Mags</b><span>the deadpan retired adventurer</span></div>
         <div class="c quill"><b>Quill</b><span>the nervous inventor</span></div>
       </div>
+      <div id="start-look" class="lk-picker"></div>
       <form id="start-form">
         <input id="name-input" maxlength="16" placeholder="Your name" autocomplete="off" />
         <button id="play-btn" type="submit">Play</button>
       </form>
       <div class="controls">
-        <span><b>WASD</b> move</span><span><b>Space</b> jump</span><span><b>Enter</b> talk</span><span><b>E</b> interact</span><span><b>F</b> bonk / throw</span><span><b>H</b> wave</span><span><b>Q</b> eat</span><span><b>G</b> minigames</span>
+        <span><b>WASD</b> move</span><span><b>Space</b> jump</span><span><b>Enter</b> talk</span><span><b>E</b> interact</span><span><b>F</b> bonk / throw</span><span><b>H</b> wave</span><span><b>Q</b> eat</span><span><b>G</b> minigames</span><span><b>C</b> wardrobe</span>
       </div>
       <p class="fine">Villager dialogue is generated live by an open-source LLM on Cloudflare Workers AI, with guardrails to keep it friendly. Don't share personal info.</p>
     </div>

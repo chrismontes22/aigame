@@ -1,4 +1,5 @@
 // Everything that persists between visits (localStorage), so the villagers remember you.
+import { DEFAULT_LOOK, cleanLook } from './look-data.js';
 const KEY = 'bonk-meadow-save-v1';
 export const NPC_IDS = ['biscuit', 'mags', 'quill'];
 
@@ -14,7 +15,8 @@ function fresh() {
     minigames: {}, // per game: { plays, wins, best }
     ending: null, // 'good' | 'bad' once that ending has played on this save
     endings: { good: 0, bad: 0 }, // endings reached, ever (kept when the save is reset)
-    settings: { music: true }, // player preferences (kept when the save is reset)
+    look: { ...DEFAULT_LOOK }, // colour, hat, accessory (kept when the save is reset; see look-data.js)
+    settings: {}, // player preferences (kept when the save is reset)
   };
 }
 
@@ -34,7 +36,9 @@ export function loadState() {
         settings: { ...f.settings, ...s.settings },
         minigames: { ...f.minigames, ...s.minigames },
         endings: { ...f.endings, ...s.endings },
+        look: cleanLook(s.look),
       });
+      delete state.settings.music; // music is always on now; only the 🔊 button silences it
     }
   } catch {}
   return state;
@@ -47,8 +51,8 @@ export function saveState() {
 }
 
 export function resetState() {
-  const { settings, endings } = state; // keep preferences and trophies, forget the relationship
-  Object.assign(state, fresh(), { settings, endings });
+  const { settings, endings, look } = state; // keep preferences, trophies and outfit; forget the relationship
+  Object.assign(state, fresh(), { settings, endings, look });
   saveState();
 }
 

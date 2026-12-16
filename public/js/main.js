@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
 import { createWorld, makeCog, COG_SPOTS } from './world.js';
-import { buildRig } from './rig.js';
+import { buildRig, setPlayerLook } from './rig.js';
 import { Player } from './player.js';
 import { NPC } from './npc.js';
 import { Items } from './items.js';
@@ -14,6 +14,7 @@ import { music } from './music.js';
 import { PALETTE, SUN_OFFSET, setViewer } from './env.js';
 import { Minigames } from './minigames.js';
 import { Endings } from './endings.js';
+import { Wardrobe, renderPicker } from './wardrobe.js';
 
 const NAMES = { biscuit: 'Biscuit', mags: 'Mags', quill: 'Quill' };
 const ITEM_LABEL = { muffin: 'the muffin', flower: 'the flower', cog: 'the cog', can: 'the watering can' };
@@ -55,7 +56,7 @@ game.world = createWorld(scene);
 setViewer(camera);
 game.fx = new FX(scene);
 game.items = new Items(scene, game.world);
-const playerRig = buildRig('player');
+const playerRig = buildRig('player', state.look);
 scene.add(playerRig.root);
 game.player = new Player(playerRig, game.world);
 for (const id of NPC_IDS) {
@@ -69,6 +70,10 @@ game.dialogue = new Dialogue(game);
 game.ui = new UI(game);
 game.minigames = new Minigames(game);
 game.endings = new Endings(game);
+game.wardrobe = new Wardrobe(game, playerRig);
+game.renderer = renderer; // the endings pre-compile their shaders so the finale never hitches
+game.lights = { hemi, sun };
+game.music = music; // handy in the console: game.music.scene
 game.ui.llmStatus('ok');
 
 if (state.quests.cog) {
@@ -380,7 +385,7 @@ addEventListener('keydown', (e) => {
   if (k === 'f') attack();
   if (k === 'q') eat();
   if (k === 'h') wave();
-  if (k === 'm') toggleMusic();
+  if (k === 'c') game.wardrobe.toggle();
   if (k === 'g') openPlay();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -498,8 +503,7 @@ document.getElementById('start-form').addEventListener('submit', (e) => {
 });
 function begin() {
   initAudio();
-  if (state.settings.music !== false) music.start();
-  renderMusicBtn();
+  music.start();
   startEl.hidden = true;
   document.body.classList.add('playing');
   game.started = true;
@@ -534,27 +538,22 @@ document.getElementById('dev-btn').addEventListener('click', (e) => {
   document.getElementById('devpanel').toggleAttribute('hidden');
   e.currentTarget.blur();
 });
-// 🎵 music on/off (saved). The 🔊 button mutes everything.
-const musicBtn = document.getElementById('music-btn');
-function renderMusicBtn() {
-  const on = state.settings.music !== false;
-  musicBtn.classList.toggle('off', !on);
-  musicBtn.title = 'Music: ' + (on ? 'on' : 'off') + ' (M)';
-}
-function toggleMusic() {
-  state.settings.music = state.settings.music === false;
-  saveState();
-  if (state.settings.music) {
-    initAudio();
-    music.start();
-  } else music.stop();
-  renderMusicBtn();
-}
-musicBtn.addEventListener('click', (e) => {
-  toggleMusic();
+// Music plays at all times: it starts on the very first click or key press anywhere (even on the title
+// screen; browsers block sound before that) and any later click or key wakes audio the browser suspended.
+// The 🔊 button is the only way to silence it.
+const wakeAudio = () => {
+  initAudio();
+  music.start();
+  music.wake();
+};
+addEventListener('pointerdown', wakeAudio, true);
+addEventListener('keydown', wakeAudio, true);
+document.getElementById('wardrobe-btn').addEventListener('click', (e) => {
   e.currentTarget.blur();
+  if (game.started) game.wardrobe.toggle();
 });
-renderMusicBtn();
+// the same colour / hat / accessory picker on the start screen
+renderPicker(document.getElementById('start-look'), (look) => setPlayerLook(playerRig, look));
 // The music turns moodier when the villagers are upset with you (LLM affinity) or you've been bonking lately.
 function moodTick() {
   while (recentMean.length && game.time - recentMean[0] > 45) recentMean.shift();
@@ -596,6 +595,9 @@ function frame(now) {
     dialogue.tick(game.time);
     minigames.update(dt, game.time);
     endings.update(dt);
+    // the villagers can see when you're dripping wet (see "WHAT YOU CAN SEE" in the prompt)
+    if (world.pond.contains(player.pos.x, player.pos.z) && player.pos.y < 0.6) player.wetUntil = game.time + 30;
+    music.setScene(endings.musicScene || (minigames.active && !minigames.active.contest ? 'minigame' : 'normal'));
     if ((hintT -= dt) < 0) {
       hintT = 0.15;
       updateHint();
@@ -612,17 +614,21 @@ function frame(now) {
     cam.yaw += dt * 0.08;
     cam.target.lerp(tmp.set(0, 1.5, 2), 0.05);
   }
-  const cp = Math.cos(cam.pitch);
-  const d = game.started ? endings.camDist || minigames.camDist || cam.dist : 24;
-  camera.position.set(cam.target.x + Math.sin(cam.yaw) * cp * d, cam.target.y + Math.sin(cam.pitch) * d, cam.target.z + Math.cos(cam.yaw) * cp * d);
-  camera.position.y = Math.max(0.6, camera.position.y);
-  camera.lookAt(cam.target);
+  if (game.started && endings.shot) endings.applyCamera(camera, cam, dt); // cinematic camera during an ending
+  else {
+    const cp = Math.cos(cam.pitch);
+    const d = game.started ? endings.camDist || minigames.camDist || cam.dist : 24;
+    camera.position.set(cam.target.x + Math.sin(cam.yaw) * cp * d, cam.target.y + Math.sin(cam.pitch) * d, cam.target.z + Math.cos(cam.yaw) * cp * d);
+    camera.position.y = Math.max(0.6, camera.position.y);
+    camera.lookAt(cam.target);
+  }
   sun.target.position.set(Math.round(cam.target.x / SNAP) * SNAP, 0, Math.round(cam.target.z / SNAP) * SNAP);
   sun.position.copy(sun.target.position).add(SUN_OFFSET);
   world.update(dt, game.time, game.started ? player.pos : null);
   fx.update(dt);
   ui.update(dt);
   effect.render(scene, camera);
+  if (endings.fxOn) endings.renderFx(renderer, camera); // rain, lanterns, fireworks: a small extra scene, no outlines
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

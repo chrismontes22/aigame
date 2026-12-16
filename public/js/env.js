@@ -17,6 +17,8 @@ export const PALETTE = {
   sand: '#f2dda3',
 };
 export const SUN_OFFSET = new THREE.Vector3(18, 32, 14);
+// Handles for the endings' sunset / storm (uniform and colour changes only: no new lights, no shader recompiles)
+export const MOOD_REFS = { sky: null, glass: null, lamps: [] };
 // Uniforms shared by every animated shader; world.update() refreshes them each frame.
 export const SHARED = { uTime: { value: 0 }, uFocus: { value: new THREE.Vector3(0, -50, 0) } };
 const FOCUS = new THREE.Vector3();
@@ -272,6 +274,7 @@ const LEAVES = {
 export function buildBase(scene, animators) {
   animators.push(updateShy);
   const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), skyMaterial());
+  MOOD_REFS.sky = sky.material;
   sky.renderOrder = -1;
   scene.add(sky);
 
@@ -395,6 +398,7 @@ export function buildScenery(scene, { addCyl, addBox, colliders, animators, avoi
     { x: -1.6, z: 22.4, rot: Math.PI, w: 4.6, d: 3.6, h: 2.5, roofH: 1.5, wall: '#c9d2ff', base: '#7c86c4', roof: '#545a8c', trim: '#f4c542', door: '#7c5a3a', gear: true },
   ];
   const glass = toon('#ffe9a6', { emissive: '#ffcf5a', emissiveIntensity: 0.3 });
+  MOOD_REFS.glass = glass;
   for (const o of COTTAGES) {
     const g = new THREE.Group();
     g.position.set(o.x, 0, o.z);
@@ -513,7 +517,6 @@ export function buildScenery(scene, { addCyl, addBox, colliders, animators, avoi
   // ---------- plaza: lamp posts, bunting to the well, a ring of stones ----------
   {
     const wood = toon('#6b4a2f');
-    const lampMat = toon('#ffe08a', { emissive: '#ffbf3a', emissiveIntensity: 0.7 });
     const capMat = toon('#3b2f2a');
     const flagCols = ['#ff6b6b', '#ffd93d', '#6bcb77', '#4d96ff', '#ff8fab', '#c77dff'].map((c) => noOutline(toon(c, { side: THREE.DoubleSide, rim: 0, unique: true })));
     const flagGeo = new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-0.13, 0), new THREE.Vector2(0.13, 0), new THREE.Vector2(0, -0.3)]));
@@ -527,7 +530,9 @@ export function buildScenery(scene, { addCyl, addBox, colliders, animators, avoi
       const z = Math.sin(a) * 5.7;
       const post = mesh(new THREE.CylinderGeometry(0.07, 0.1, 3.1, 8), wood);
       post.position.set(x, 1.55, z);
-      const lamp = mesh(new THREE.SphereGeometry(0.17, 12, 10), lampMat, { cast: false });
+      const lm = toon('#ffe08a', { emissive: '#ffbf3a', emissiveIntensity: 0.7, unique: true }); // one each, so they can go out one by one
+      MOOD_REFS.lamps.push(lm);
+      const lamp = mesh(new THREE.SphereGeometry(0.17, 12, 10), lm, { cast: false });
       lamp.position.set(x, 3.2, z);
       const cap = mesh(new THREE.ConeGeometry(0.22, 0.18, 8), capMat);
       cap.position.set(x, 3.42, z);
