@@ -56,7 +56,7 @@ export class UI {
     b.thinking = false;
     b.full = text;
     b.shown = 0;
-    b.until = performance.now() + Math.max(3800, 1600 + text.length * 70);
+    b.until = performance.now() + Math.max(4200, 1800 + text.length * 70);
     b.el.classList.remove('thinking', 'hidden');
     b.el.classList.toggle('overheard', overheard);
     b.txt.textContent = '';
@@ -215,10 +215,16 @@ export class UI {
       v.set(a.pos.x, a.pos.y + a.h + lift, a.pos.z);
       const dist = v.distanceTo(cam.position);
       v.project(cam);
-      if (v.z > 1 || Math.abs(v.x) > 1.3 || Math.abs(v.y) > 1.3) return false;
-      const s = Math.max(0.65, Math.min(1.05, 10 / dist));
-      el.style.transform = 'translate(' + ((v.x * 0.5 + 0.5) * w).toFixed(1) + 'px,' + ((-v.y * 0.5 + 0.5) * h).toFixed(1) + 'px) translate(-50%,-100%) scale(' + s.toFixed(3) + ')';
-      el.style.opacity = dist > 32 ? 0 : dist > 24 ? (32 - dist) / 8 : 1;
+      if (v.z > 1 || Math.abs(v.x) > 1.3 || Math.abs(v.y) > 1.3 || dist > 34) {
+        el.style.opacity = '0';
+        return false;
+      }
+      const s = Math.max(0.72, Math.min(1.0, 10.5 / dist));
+      const halfW = Math.max(50, (el.offsetWidth * s) / 2 + 10);
+      const x = Math.max(halfW, Math.min(w - halfW, (v.x * 0.5 + 0.5) * w));
+      const y = Math.max(40, Math.min(h - 12, (-v.y * 0.5 + 0.5) * h));
+      el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%,-100%) scale(' + s.toFixed(3) + ')';
+      el.style.opacity = dist > 25 ? (34 - dist) / 9 : 1;
       el.style.zIndex = String(1000 - Math.round(dist * 10));
       return true;
     };
@@ -230,20 +236,24 @@ export class UI {
         continue;
       }
       if (!b.thinking && b.shown < b.full.length) {
-        b.shown = Math.min(b.full.length, b.shown + 1.6);
+        b.shown = Math.min(b.full.length, b.shown + 1.8);
         b.txt.textContent = b.full.slice(0, Math.ceil(b.shown));
       }
       const a = this.anchorOf(id);
       v.set(a.pos.x, a.pos.y + a.h + 0.55, a.pos.z);
       const dist = v.distanceTo(cam.position);
       v.project(cam);
-      if (v.z > 1 || Math.abs(v.x) > 1.3 || Math.abs(v.y) > 1.3 || dist > 32) {
+      if (v.z > 1 || Math.abs(v.x) > 1.3 || Math.abs(v.y) > 1.3 || dist > 34) {
         b.el.classList.add('hidden');
         continue;
       }
       b.el.classList.remove('hidden');
-      const s = Math.max(0.65, Math.min(1.05, 10 / dist));
-      vis.push({ b, dist, s, x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h, bw: b.el.offsetWidth * s, bh: b.el.offsetHeight * s });
+      const s = Math.max(0.72, Math.min(1.0, 10.5 / dist));
+      const bw = b.el.offsetWidth * s;
+      const bh = b.el.offsetHeight * s;
+      const x = Math.max(bw / 2 + 10, Math.min(w - bw / 2 - 10, (v.x * 0.5 + 0.5) * w));
+      const y = Math.max(bh + 12, Math.min(h - 12, (-v.y * 0.5 + 0.5) * h));
+      vis.push({ b, dist, s, x, y, bw, bh });
     }
     vis.sort((p, q) => p.dist - q.dist);
     for (let i = 1; i < vis.length; i++) {
@@ -254,20 +264,22 @@ export class UI {
         const overlapY = p.y > q.y - q.bh - 4 && p.y - p.bh < q.y + 4;
         if (overlapX && overlapY) p.y = q.y - q.bh - 8;
       }
+      p.y = Math.max(p.bh + 12, p.y);
     }
     for (const p of vis) {
       p.b.el.style.transform = 'translate(' + p.x.toFixed(1) + 'px,' + p.y.toFixed(1) + 'px) translate(-50%,-100%) scale(' + p.s.toFixed(3) + ')';
-      p.b.el.style.opacity = p.dist > 24 ? (32 - p.dist) / 8 : 1;
+      p.b.el.style.opacity = p.dist > 25 ? (34 - p.dist) / 9 : 1;
       p.b.el.style.zIndex = String(1000 - Math.round(p.dist * 10));
     }
     this.floats = this.floats.filter((f) => {
       f.t += 1 / 60;
-      if (f.t > 1.6) {
+      if (f.t > 1.75) {
         f.el.remove();
         return false;
       }
-      place(f.el, f.id, 0.2 + f.t * 0.9);
-      f.el.style.opacity = String(Math.min(1, (1.6 - f.t) * 2));
+      if (place(f.el, f.id, 0.22 + f.t * 0.85)) {
+        f.el.style.opacity = String(Math.min(Number(f.el.style.opacity), (1.75 - f.t) * 2));
+      }
       return true;
     });
   }

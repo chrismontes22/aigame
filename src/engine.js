@@ -351,8 +351,8 @@ export async function reactAs(env, cfg, req, id, prior) {
         fallbackModels: cfg.fallbackModels,
         messages,
         schema: contest ? CONTEST_SCHEMA : REACTION_SCHEMA,
-        maxTokens: contest ? 260 : 180,
-        temperature: contest ? 0.35 : attempt === 0 ? 0.85 : 0.6, // judging runs cooler: steadier scores
+        maxTokens: contest ? 300 : 240,
+        temperature: contest ? 0.35 : attempt === 0 ? 0.72 : 0.55, // judging runs cooler: steadier scores
         timeoutMs: cfg.timeoutMs,
       });
     } catch (err) {

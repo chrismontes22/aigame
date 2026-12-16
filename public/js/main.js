@@ -360,7 +360,7 @@ chatForm.addEventListener('submit', (e) => {
   if (!text) return;
   // who is this addressed to? a name, else the villager right in front of you
   const named = game.npcList.find((n) => new RegExp('\\b' + n.name + '\\b', 'i').test(text));
-  const close = nearestNpc(4, true);
+  const close = nearestNpc(5, true) || nearestNpc(3.2);
   const to = named?.id || close?.id || null;
   ui.say('player', text);
   dialogue.playerSaid(text);
