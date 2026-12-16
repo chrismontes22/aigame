@@ -1,0 +1,21 @@
+// Local dev WITHOUT the Workers AI binding (npm run dev:rest).
+// The Worker then calls Workers AI over REST (the same call as the curl in .env),
+// using CF_API_TOKEN + CF_ACCOUNT_ID from .dev.vars.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bonk-meadow-rest-dev",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-12-01",
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "vars": {
+    "MODEL": "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
+    "BANTER_MODEL": "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
+    "GUARD_MODEL": "@cf/meta/llama-guard-3-8b",
+    // DEV SWITCH: Llama Guard safety check on player speech, "on" or "off". Off by default because it
+    // costs ~11 neurons per spoken line; the local filters run either way. For local dev you can
+    // also override it in .dev.vars with LLAMA_GUARD=on (no redeploy needed, just restart).
+    "LLAMA_GUARD": "off",
+    "MAX_RESPONDERS": "3",
+    "LLM_TIMEOUT_MS": "9000"
+  }
+}

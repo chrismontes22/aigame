@@ -1,0 +1,6 @@
+# Copy to .dev.vars for `npm run dev:rest` (local dev without the AI binding).
+# Never commit .dev.vars.
+CF_API_TOKEN=your-workers-ai-token
+CF_ACCOUNT_ID=your-32-char-account-id
+# Optional dev switches (override wrangler.rest.jsonc vars locally):
+# LLAMA_GUARD=on
