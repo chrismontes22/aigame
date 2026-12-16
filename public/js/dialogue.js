@@ -69,6 +69,11 @@ export class Dialogue {
 
     const now = performance.now();
     if (!this.firstPendingAt) this.firstPendingAt = now;
+    // Show the thinking bubble right away when talking so there's zero dead air before streaming starts.
+    if (ev.type === 'say' || ev.type === 'contest') {
+      const soon = ev.to || ev.target || heard[0];
+      if (soon && !this.inFlight) this.game.ui.thinking(soon, true);
+    }
     clearTimeout(this.flushTimer);
     const debounce = UNIQUE.has(ev.type) ? 200 : 900; // let a flurry of bonks finish first
     const wait = Math.max(0, Math.min(debounce, 2200 - (now - this.firstPendingAt)));
@@ -175,7 +180,7 @@ export class Dialogue {
       clearTimeout(timer);
       this.inFlight = false;
       turn.ms = Math.round(performance.now() - turn.t0);
-      for (const id of turn.responders) ui.thinking(id, false);
+      for (const id of new Set([...turn.responders, ...heard])) ui.thinking(id, false);
       ui.devTurn(turn);
       if (this.pending.length) setTimeout(() => this.flush(), 350);
     }

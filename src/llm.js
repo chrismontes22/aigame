@@ -58,6 +58,8 @@ function responseText(raw) {
 
 async function chatOnce(env, model, { messages, schema, maxTokens, temperature, timeoutMs }) {
   const body = { messages, max_tokens: maxTokens, temperature };
+  // Gemma 4 enables chain-of-thought reasoning by default, which burns max_tokens and adds ~4s latency.
+  if (/gemma-4/i.test(model)) body.chat_template_kwargs = { enable_thinking: false };
   const useSchema = schema && !noJsonMode.has(model);
   if (useSchema) body.response_format = { type: 'json_schema', json_schema: schema };
   const t0 = Date.now();

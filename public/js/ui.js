@@ -76,7 +76,7 @@ export class UI {
       b.until = performance.now() + 20000;
       b.el.classList.add('thinking');
       b.el.classList.remove('hidden', 'overheard');
-      b.txt.innerHTML = '<span class="dots"><i></i><i></i><i></i></span>';
+      b.txt.innerHTML = '<span class="think-ico">💭</span><span class="dots"><i></i><i></i><i></i></span>';
     } else if (b.thinking) {
       b.thinking = false;
       b.until = 0;

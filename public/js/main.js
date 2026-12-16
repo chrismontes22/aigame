@@ -3,6 +3,7 @@ import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
 import { createWorld, makeCog } from './world.js';
 import { LOST, LOST_IDS } from './lost-data.js';
 import { buildRig, setPlayerLook } from './rig.js';
+import { noOutline } from './toon.js';
 import { Player } from './player.js';
 import { NPC } from './npc.js';
 import { Items } from './items.js';
@@ -18,6 +19,7 @@ import { Endings } from './endings.js';
 import { Wardrobe, renderPicker } from './wardrobe.js';
 
 const NAMES = { biscuit: 'Biscuit', mags: 'Mags', quill: 'Quill' };
+const NPC_RING_COLOR = { biscuit: '#f6b26b', mags: '#3fa29c', quill: '#8c9eff' };
 // each villager's minigames have their own music (see music.js)
 const GAME_THEME = { biscuit: 'bake', mags: 'quest', quill: 'chip' };
 const ITEM_LABEL = { muffin: 'the muffin', flower: 'the flower', cog: 'the cog', can: 'the watering can', compass: 'the compass', spyglass: 'the spyglass', spoon: 'the wooden spoon' };
@@ -91,6 +93,47 @@ const { world, items, player, ui, dialogue, fx, minigames, endings } = game;
 const xz = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const tmp = new THREE.Vector3();
 
+// Ground ring showing which villager you will talk to when you press Enter.
+const talkRing = new THREE.Group();
+const talkFillMat = noOutline(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.15, depthWrite: false, side: THREE.DoubleSide }));
+const talkRingMat = noOutline(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.82, depthWrite: false, side: THREE.DoubleSide }));
+const talkRimMat = noOutline(new THREE.MeshBasicMaterial({ color: '#1f1a2e', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
+for (const [geo, mat] of [
+  [new THREE.CircleGeometry(0.66, 32), talkFillMat],
+  [new THREE.RingGeometry(0.66, 0.84, 32), talkRingMat],
+  [new THREE.RingGeometry(0.84, 0.9, 32), talkRimMat],
+]) {
+  const m = new THREE.Mesh(geo, mat);
+  m.rotation.x = -Math.PI / 2;
+  m.renderOrder = 2;
+  talkRing.add(m);
+}
+talkRing.visible = false;
+scene.add(talkRing);
+
+// Small arrow by the player's feet pointing toward the active talk target (helpful when they're off-screen).
+const talkArrow = new THREE.Group();
+const arrowShape = new THREE.Shape();
+arrowShape.moveTo(0, -0.22);
+arrowShape.lineTo(0.16, 0.12);
+arrowShape.lineTo(0, 0.04);
+arrowShape.lineTo(-0.16, 0.12);
+arrowShape.closePath();
+const arrowGeo = new THREE.ShapeGeometry(arrowShape);
+const talkArrowMat = noOutline(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide }));
+const talkArrowRimMat = noOutline(new THREE.MeshBasicMaterial({ color: '#1f1a2e', transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
+const arrowRim = new THREE.Mesh(arrowGeo, talkArrowRimMat);
+arrowRim.rotation.x = -Math.PI / 2;
+arrowRim.scale.setScalar(1.24);
+arrowRim.position.y = -0.004;
+arrowRim.renderOrder = 2;
+const arrowFill = new THREE.Mesh(arrowGeo, talkArrowMat);
+arrowFill.rotation.x = -Math.PI / 2;
+arrowFill.renderOrder = 3;
+talkArrow.add(arrowRim, arrowFill);
+talkArrow.visible = false;
+scene.add(talkArrow);
+
 // ---------- events: deeds + hand-off to the LLM layer ----------
 const lastWave = {};
 const recentMean = []; // timestamps of mean deeds, for the music's mood
@@ -127,6 +170,54 @@ function nearestNpc(maxD, needFront = false) {
     bd = d;
   }
   return best;
+}
+
+// Who you'll address when you press Enter: named villager (within 22m), else who you're facing/next to, else closest in earshot (11m).
+function talkTarget(text = '') {
+  if (text) {
+    const named = game.npcList.find((n) => new RegExp('\\b' + n.name + '\\b', 'i').test(text) && xz(n.pos, player.pos) <= 22);
+    if (named) return named;
+  }
+  return nearestNpc(5.5, true) || nearestNpc(3.5) || nearestNpc(11);
+}
+
+function updateTalkRing(t) {
+  if (!game.started || game.cutscene) {
+    talkRing.visible = false;
+    talkArrow.visible = false;
+    return;
+  }
+  const target = talkTarget(game.typing ? chatInput.value : '');
+  if (!target) {
+    talkRing.visible = false;
+    talkArrow.visible = false;
+    return;
+  }
+  talkRing.visible = true;
+  talkRing.position.set(target.pos.x, 0.045, target.pos.z);
+  const pulse = 1 + Math.sin(t * 4.2) * 0.045;
+  talkRing.scale.setScalar(target.rig.scale * pulse);
+  const col = NPC_RING_COLOR[target.id] || '#ffffff';
+  talkRingMat.color.set(col);
+  talkFillMat.color.set(col);
+  talkRingMat.opacity = game.typing ? 0.96 : 0.78;
+  talkFillMat.opacity = game.typing ? 0.24 : 0.14;
+
+  const dx = target.pos.x - player.pos.x;
+  const dz = target.pos.z - player.pos.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist >= 0.6) {
+    const ux = dx / dist;
+    const uz = dz / dist;
+    const bob = 0.9 + Math.sin(t * 5) * 0.045;
+    talkArrow.visible = true;
+    talkArrow.position.set(player.pos.x + ux * bob, player.pos.y + 0.08, player.pos.z + uz * bob);
+    talkArrow.rotation.y = Math.atan2(ux, uz);
+    talkArrowMat.color.set(col);
+    talkArrowMat.opacity = game.typing ? 1 : 0.88;
+  } else {
+    talkArrow.visible = false;
+  }
 }
 
 game.resolveBonk = () => {
@@ -342,8 +433,15 @@ function wave() {
 // ---------- chat ----------
 const chatForm = document.getElementById('chat-form');
 const chatInput = document.getElementById('chat-input');
+function updateChatPlaceholder() {
+  const target = talkTarget(chatInput.value);
+  chatInput.placeholder = target
+    ? 'Say something to ' + target.name + '... (Enter to send, Esc to cancel)'
+    : 'Walk closer to a villager to talk... (Esc to cancel)';
+}
 function openChat() {
   game.typing = true;
+  updateChatPlaceholder();
   chatForm.classList.add('open');
   chatInput.focus();
 }
@@ -353,15 +451,16 @@ function closeChat() {
   chatInput.value = '';
   chatInput.blur();
 }
+chatInput.addEventListener('input', updateChatPlaceholder);
+chatInput.addEventListener('blur', () => {
+  if (game.typing) closeChat();
+});
 chatForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const text = chatInput.value.trim().slice(0, 160);
   closeChat();
   if (!text) return;
-  // who is this addressed to? a name, else the villager right in front of you
-  const named = game.npcList.find((n) => new RegExp('\\b' + n.name + '\\b', 'i').test(text));
-  const close = nearestNpc(5, true) || nearestNpc(3.2);
-  const to = named?.id || close?.id || null;
+  const to = talkTarget(text)?.id || null;
   ui.say('player', text);
   dialogue.playerSaid(text);
   game.emit({ type: 'say', text, to });
@@ -492,9 +591,9 @@ function updateHint() {
     else if (xz(player.pos, world.bakery.basketPos) < 2.4) parts.push('<b>E</b> take a muffin');
     parts.push('<b>F</b> bonk');
   }
-  const talk = nearestNpc(4, true);
+  const talk = talkTarget();
   parts.push('<b>Enter</b> talk' + (talk ? ' to ' + talk.name : ''));
-  if (talk) parts.push('<b>G</b> play');
+  if (nearestNpc(4)) parts.push('<b>G</b> play');
   parts.push('<b>H</b> wave', '<b>Space</b> jump');
   ui.hint(parts.join(' · '));
 }
@@ -638,6 +737,7 @@ function frame(now) {
   sun.target.position.set(Math.round(cam.target.x / SNAP) * SNAP, 0, Math.round(cam.target.z / SNAP) * SNAP);
   sun.position.copy(sun.target.position).add(SUN_OFFSET);
   world.update(dt, game.time, game.started ? player.pos : null);
+  updateTalkRing(game.time);
   fx.update(dt);
   ui.update(dt);
   effect.render(scene, camera);

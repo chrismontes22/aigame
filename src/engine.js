@@ -23,11 +23,11 @@ const GUARD_CARE = 'S11';
 
 export function getConfig(env) {
   return {
-    model: env.MODEL || '@cf/meta/llama-3.1-8b-instruct-fp8-fast',
-    banterModel: env.BANTER_MODEL || env.MODEL || '@cf/meta/llama-3.1-8b-instruct-fp8-fast',
+    model: env.MODEL || '@cf/google/gemma-4-26b-a4b-it',
+    banterModel: env.BANTER_MODEL || '@cf/meta/llama-3.1-8b-instruct-fp8-fast',
     guardModel: env.GUARD_MODEL || '@cf/meta/llama-guard-3-8b',
     // used only if a model above is retired from the Workers AI catalog
-    fallbackModels: (env.FALLBACK_MODELS || '@cf/meta/llama-3.1-8b-instruct-fp8,@cf/meta/llama-3.2-3b-instruct')
+    fallbackModels: (env.FALLBACK_MODELS || '@cf/meta/llama-3.1-8b-instruct-fp8-fast,@cf/meta/llama-3.1-8b-instruct-fp8,@cf/meta/llama-3.2-3b-instruct')
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean),
@@ -286,8 +286,9 @@ function affinityBounds(req, id) {
     if (req.events.some((e) => e.type === 'gift' && e.target === id && LOST[e.item]?.owner === id)) b = [2, 3];
     // their lost thing turned up, even if it went to the wrong villager first: good news, never a penalty
     else if (req.events.some((e) => e.type === 'gift' && LOST[e.item]?.owner === id)) b = [Math.max(0, b[0]), Math.max(2, b[1])];
-    // Mags hides it, but help with her garden always counts
+    // Mags hides it, but help with her garden or a thoughtful gift always counts
     else if (id === 'mags' && req.events.some((e) => e.type === 'water')) b = [Math.max(1, b[0]), Math.max(2, b[1])];
+    else if (id === 'mags' && req.events.some((e) => e.type === 'gift' && e.target === 'mags') && !req.events.some((e) => e.type === 'say')) b = [Math.max(1, b[0]), Math.max(2, b[1])];
   }
   return b;
 }

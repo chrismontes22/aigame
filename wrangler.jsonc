@@ -10,7 +10,7 @@
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "ai": { "binding": "AI" },
   "vars": {
-    "MODEL": "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
+    "MODEL": "@cf/google/gemma-4-26b-a4b-it",
     "BANTER_MODEL": "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
     "GUARD_MODEL": "@cf/meta/llama-guard-3-8b",
     // DEV SWITCH: Llama Guard safety check on player speech, "on" or "off". Off by default because it
