@@ -23,6 +23,7 @@ export class Player {
     this.swingHit = false;
     this.stun = 0;
     this.actionT = 0; // watering / eating animation lock
+    this.jumpVel = 9.6; // spring boots (a Quill minigame) raise this
   }
 
   get forward() {
@@ -63,7 +64,7 @@ export class Player {
     this.jumpBuffer = input.jumpPressed ? 0.15 : Math.max(0, this.jumpBuffer - dt);
     this.coyote = this.onGround ? 0.12 : Math.max(0, this.coyote - dt);
     if (this.jumpBuffer > 0 && this.coyote > 0 && this.stun <= 0 && this.actionT <= 0) {
-      this.vel.y = 9.6;
+      this.vel.y = this.jumpVel;
       this.onGround = false;
       this.coyote = 0;
       this.jumpBuffer = 0;
@@ -95,6 +96,12 @@ export class Player {
         if (Math.hypot(this.pos.x - n.pos.x, this.pos.z - n.pos.z) < 0.75 && this.pos.y <= top + 0.1 && prevY >= top - 0.4) {
           this.pos.y = top;
           this.vel.y = 10.5;
+          // bounce off to the side, so standing still doesn't stomp the same head forever
+          const off = new THREE.Vector3(this.pos.x - n.pos.x, 0, this.pos.z - n.pos.z);
+          if (off.lengthSq() < 0.01) off.copy(this.forward);
+          off.normalize();
+          this.vel.x = off.x * 7;
+          this.vel.z = off.z * 7;
           this.airTime = 0.31;
           sfx.boing();
           game.onStomp(n);

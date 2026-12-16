@@ -11,7 +11,8 @@
     "dev:rest": "wrangler dev -c wrangler.rest.jsonc",
     "deploy": "wrangler deploy",
     "test:prompts": "node scripts/test-prompts.mjs",
-    "show:prompts": "node scripts/show-prompts.mjs"
+    "show:prompts": "node scripts/show-prompts.mjs",
+    "calibrate": "node scripts/calibrate-contests.mjs"
   },
   "devDependencies": {
     "three": "^0.187.0",

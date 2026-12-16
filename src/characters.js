@@ -104,6 +104,28 @@ export const ITEM_NAMES = {
   can: "Mags's watering can",
 };
 
+// Canned endings used if the LLM is unavailable.
+export const ENDING_FALLBACK = {
+  good: {
+    title: 'The Lantern Festival',
+    lines: {
+      biscuit: ["I baked a cake as big as the well for you, sweet pea! You're family now.", 'love'],
+      mags: ["Hm. You're alright, kid. Better than alright. Don't let it go to your head.", 'smug'],
+      quill: ["I-I calculated a 100 percent chance you're our favorite visitor. Technically, ever.", 'excited'],
+    },
+    epilogue: "We'll keep a lantern lit for you, always. Welcome home, honorary villager!",
+  },
+  bad: {
+    title: 'The Evening Ferry',
+    lines: {
+      biscuit: ['I really wanted us to be friends... but I think you should go home now.', 'sad'],
+      mags: ['Ferry leaves at sundown, kid. Be on it.', 'annoyed'],
+      quill: ["Th-there's a 98 percent chance this is for the best. Goodbye.", 'sad'],
+    },
+    epilogue: 'We hope you find kinder days out there. If you ever truly change, the ferry runs both ways.',
+  },
+};
+
 // Short canned banter used if the LLM is unavailable.
 export const BANTER_FALLBACK = [
   [['biscuit', 'Mags! Muffin?', 'happy'], ['mags', "That's my fourth today, Biscuit.", 'neutral'], ['biscuit', 'And?', 'excited'], ['mags', '...Fine.', 'neutral']],

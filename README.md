@@ -2,7 +2,9 @@
 
 A small cel-shaded 3D game where three LLM-powered villagers (**Biscuit** the overly kind baker,
 **Mags** the deadpan retired adventurer, and **Quill** the nervous inventor) react to what you
-**say and do**. Be kind or be a menace: they remember either way.
+**say and do**. Be kind or be a menace: they remember either way. Each villager hosts three
+**minigames** (three of them judged by the LLM itself), and there's a **good ending** and a **bad ending**,
+both written live by the LLM from what the villagers remember about you.
 
 Built to showcase LLM calls in a game, hosted free on **Cloudflare Workers + Workers AI**.
 The design pitch is in **[DESIGN.md](DESIGN.md)**. How everything works, especially the prompting logic, is in **[HOW_IT_WORKS.md](HOW_IT_WORKS.md)**.
@@ -16,7 +18,7 @@ npm run dev            # http://localhost:8787  (uses the Workers AI binding rem
 ```
 
 Play: WASD to move, Space to jump, Enter to talk, E to interact, F to bonk or throw, H to wave, Q to eat,
-and the backtick key (or the 🧠 button) for the LLM dev panel.
+G to play a minigame with the villager next to you, and the backtick key (or the 🧠 button) for the LLM dev panel.
 
 ### Local dev without `wrangler login` (REST mode)
 
@@ -39,6 +41,8 @@ npm run show:prompts                 # print the exact prompts for a sample mome
 # needs CF_LLM (token) and CF_ACCOUNT_ID in .env
 npm run test:prompts                 # all scenarios
 npm run test:prompts -- jailbreak    # one scenario
+npm run test:prompts -- contest_tale mg_weeds_sabotage ending   # minigames, contests, both endings
+npm run calibrate                    # how fairly each villager judges contest entries
 MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast npm run test:prompts   # compare models
 ```
 
@@ -70,15 +74,18 @@ The rate limiter (`ratelimits` in `wrangler.jsonc`) allows 40 requests per minut
 
 ```
 src/                      Cloudflare Worker (server)
-  worker.js               routes: /api/react (NDJSON stream), /api/banter, /api/health; static assets
+  worker.js               routes: /api/react (NDJSON stream), /api/banter, /api/ending, /api/health; static assets
   engine.js               orchestration: validation, responder choice, guard, retries, game-rule checks
-  prompts.js              system and user prompt builders, JSON schemas
+  prompts.js              system and user prompt builders (reactions, contests, banter, endings), JSON schemas
   characters.js           the character bible + canned fallback lines
   guardrails.js           input screening, output filtering, JSON extraction
   llm.js                  Workers AI binding / REST wrapper, JSON mode, model fallback chain, Llama Guard
 public/                   the game (static, no build step)
   js/main.js              setup, input, player verbs, game loop
   js/dialogue.js          LLM client: events, batching, streaming, banter, fallbacks
+  js/minigames.js         the G menu, 6 action minigames, 3 LLM-judged contests
+  js/minigame-data.js     minigame text and rules, shared with the Worker (src/ imports it)
+  js/endings.js           good/bad ending triggers, plaza cutscene, ending card
   js/world.js             gameplay places: bakery, garden, tower, pond, collisions
   js/env.js               the look: sky, water shader, ground, wind-blown grass, trees, cottages
   js/music.js / audio.js  generative mood-following soundtrack / sound effects (no audio files)
@@ -88,4 +95,5 @@ public/                   the game (static, no build step)
   js/ui.js / state.js     bubbles, HUD, dev panel / save data (localStorage)
 scripts/test-prompts.mjs  run the real pipeline against Workers AI from Node
 scripts/show-prompts.mjs  print the exact prompts for a sample moment (no API calls)
+scripts/calibrate-contests.mjs  score known-quality contest entries with each judge
 ```

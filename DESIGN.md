@@ -58,6 +58,11 @@ meter), and live with the consequences (they keep their distance, bonk you back,
 
 Words are as free as you like. The villagers judge them themselves (see affinity below).
 
+**Minigames.** On top of these, each villager hosts three minigames (G), six played in 3D and three judged by
+the LLM itself. Every one has a fair way to win and a mean way to ruin it. Win the hearts of all three villagers
+for the **good ending**, or upset all three for the **bad ending**; the LLM writes both from the villagers'
+memories. Details are in HOW_IT_WORKS.md, section 14.
+
 ## 4. Game systems
 
 - **Affinity** (-10 to +10 per villager). The LLM proposes a change of -3 to +3 per moment, and the

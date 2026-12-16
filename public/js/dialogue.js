@@ -16,6 +16,7 @@ const CLIENT_FALLBACK = {
   mags: ['Hm.', "Kid. I'm thinking."],
   quill: ['O-oh! Sorry, I was calculating something.', 'Fascinating. Truly.'],
 };
+const UNIQUE = new Set(['say', 'minigame', 'contest']); // never merged with similar events
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const xz = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -36,11 +37,12 @@ export class Dialogue {
 
   witnesses(ev) {
     const from = ev.pos || this.game.player.pos;
-    const range = ev.type === 'say' ? SPEECH_RANGE : SIGHT_RANGE;
+    const range = ev.type === 'say' || ev.type === 'contest' ? SPEECH_RANGE : SIGHT_RANGE;
+    const hosted = ev.type === 'minigame' || ev.type === 'contest'; // the host always hears how their game went
     return this.game.npcList
       .filter((n) => {
         const d = xz(n.pos, from);
-        return d <= range || ((n.id === ev.target || n.id === ev.to) && d <= TARGET_RANGE);
+        return d <= range || ((n.id === ev.target || n.id === ev.to) && d <= TARGET_RANGE) || (hosted && n.id === ev.target);
       })
       .map((n) => n.id);
   }
@@ -56,7 +58,7 @@ export class Dialogue {
     // the player interrupts any banter going on around them
     if (this.banterTimers.length && ev.type !== 'approach') this.cancelBanter(heard);
     ev.heard = heard;
-    const same = ev.type !== 'say' && this.pending.find((p) => p.type === ev.type && p.target === ev.target && p.item === ev.item);
+    const same = !UNIQUE.has(ev.type) && this.pending.find((p) => p.type === ev.type && p.target === ev.target && p.item === ev.item);
     if (same) {
       same.count = (same.count || 1) + (ev.count || 1);
       same.heard = [...new Set([...same.heard, ...heard])];
@@ -66,7 +68,7 @@ export class Dialogue {
     const now = performance.now();
     if (!this.firstPendingAt) this.firstPendingAt = now;
     clearTimeout(this.flushTimer);
-    const debounce = ev.type === 'say' ? 200 : 900; // let a flurry of bonks finish first
+    const debounce = UNIQUE.has(ev.type) ? 200 : 900; // let a flurry of bonks finish first
     const wait = Math.max(0, Math.min(debounce, 2200 - (now - this.firstPendingAt)));
     this.flushTimer = setTimeout(() => this.flush(), wait);
     return true;
@@ -142,6 +144,7 @@ export class Dialogue {
         this.applyReaction({ npc: id, say: pick(CLIENT_FALLBACK[id]), emotion: 'neutral', action: 'none', affinity_change: 0, remember: '', fallback: true, notes: ['client:offline ' + turn.error] }, turn);
       }
       ui.llmStatus('offline', turn.error);
+      if (events.some((e) => e.type === 'contest')) this.game.minigames?.contestFailed();
     } finally {
       clearTimeout(timer);
       this.inFlight = false;
@@ -204,8 +207,11 @@ export class Dialogue {
     }
     this.transcript.push({ who: r.npc, text: r.say });
     if (this.transcript.length > 30) this.transcript.shift();
+    if (r.rating) this.game.minigames?.onRating(r); // a contest verdict
     ui.renderRelations();
+    ui.renderQuests();
     ui.llmStatus(r.fallback ? 'fallback' : 'ok');
+    this.game.endings?.check();
   }
 
   playerSaid(text) {
@@ -216,6 +222,7 @@ export class Dialogue {
   // ---------- banter ----------
   tick(t) {
     if (this.banterBusy || this.inFlight || this.pending.length || t < this.banterAt || this.game.typing || document.hidden) return;
+    if (this.game.minigames?.active || this.game.cutscene) return;
     const p = this.game.player.pos;
     const free = this.game.npcList.filter((n) => !n.partner && t > n.busyUntil && xz(n.pos, p) < 18);
     for (let i = 0; i < free.length; i++)

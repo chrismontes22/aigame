@@ -2,8 +2,9 @@
 //   GET  /api/health  -> which model and LLM mode are active
 //   POST /api/react   -> NDJSON stream: meta, thinking, reaction..., done
 //   POST /api/banter  -> JSON: two villagers chatting
+//   POST /api/ending  -> JSON: the good or bad ending, written from the villagers' memories
 
-import { runReact, runBanter, getConfig } from './engine.js';
+import { runReact, runBanter, runEnding, getConfig } from './engine.js';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: JSON_HEADERS });
@@ -72,6 +73,11 @@ export default {
 
     if (url.pathname === '/api/banter') {
       const out = await runBanter(env, body);
+      return json(out, out.error ? 400 : 200);
+    }
+
+    if (url.pathname === '/api/ending') {
+      const out = await runEnding(env, body);
       return json(out, out.error ? 400 : 200);
     }
 

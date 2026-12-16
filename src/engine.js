@@ -1,12 +1,14 @@
 // The orchestration layer between the game and the LLM. Pure functions plus an emit()
 // callback, so the Worker, the Node prompt tester, and any future host can share it.
 
-import { CHARACTERS, NPC_IDS, BANTER_FALLBACK } from './characters.js';
-import { EMOTIONS, ACTIONS, REACTION_SCHEMA, BANTER_SCHEMA, buildReactionMessages, buildBanterMessages } from './prompts.js';
+import { CHARACTERS, NPC_IDS, BANTER_FALLBACK, ENDING_FALLBACK } from './characters.js';
+import { EMOTIONS, ACTIONS, REACTION_SCHEMA, CONTEST_SCHEMA, BANTER_SCHEMA, ENDING_SCHEMA, buildReactionMessages, buildBanterMessages, buildEndingMessages } from './prompts.js';
+import { MINIGAMES, SABOTAGE, OUTCOMES } from '../public/js/minigame-data.js';
 import { cleanText, cleanName, screenSpeech, cleanSay, rejectSay, clampInt, pick, CARE_NOTICE } from './guardrails.js';
 import { chatJson, moderate, llmMode } from './llm.js';
 
-const EVENT_TYPES = new Set(['say', 'bonk', 'stomp', 'throw_hit', 'gift', 'wave', 'approach', 'water', 'trample', 'topple', 'take_muffin', 'eat', 'toss_pond']);
+const EVENT_TYPES = new Set(['say', 'bonk', 'stomp', 'throw_hit', 'gift', 'wave', 'approach', 'water', 'trample', 'topple', 'take_muffin', 'eat', 'toss_pond', 'minigame', 'contest']);
+const has = (obj, key) => typeof key === 'string' && Object.hasOwn(obj, key);
 const ITEMS = new Set(['muffin', 'flower', 'cog', 'can']);
 const PLACES = new Set(['bakery', 'garden', 'workshop', 'plaza', 'pond', 'meadow']);
 const PHYSICAL = new Set(['bonk', 'stomp', 'throw_hit']);
@@ -87,16 +89,35 @@ export function normalizeReact(body) {
   const events = (Array.isArray(body?.events) ? body.events : [])
     .slice(0, 6)
     .filter((e) => e && EVENT_TYPES.has(e.type))
-    .map((e) => ({
-      type: e.type,
-      target: isNpc(e.target) ? e.target : null,
-      to: isNpc(e.to) ? e.to : null,
-      item: ITEMS.has(e.item) ? e.item : null,
-      count: clampInt(e.count || 1, 1, 20),
-      text: e.type === 'say' ? e.text : undefined,
-      first: !!e.first,
-      healed: clampInt(e.healed, 0, 40),
-    }))
+    .map((e) => {
+      const ev = {
+        type: e.type,
+        target: isNpc(e.target) ? e.target : null,
+        to: isNpc(e.to) ? e.to : null,
+        item: ITEMS.has(e.item) ? e.item : null,
+        count: clampInt(e.count || 1, 1, 20),
+        text: e.type === 'say' || e.type === 'contest' ? e.text : undefined,
+        first: !!e.first,
+        healed: clampInt(e.healed, 0, 40),
+      };
+      if (e.type === 'minigame' || e.type === 'contest') {
+        // minigames: only known ids, enums and numbers; the host is decided here, not by the client
+        const g = has(MINIGAMES, e.game) ? MINIGAMES[e.game] : null;
+        if (!g || (e.type === 'contest') !== (g.type === 'contest')) return null;
+        Object.assign(ev, { game: e.game, target: g.host, count: 1 });
+        if (e.type === 'contest') ev.topic = clampInt(e.topic, 0, g.topics.length - 1);
+        else {
+          ev.outcome = OUTCOMES.includes(e.outcome) ? e.outcome : 'quit';
+          ev.how = ev.outcome === 'sabotage' && has(SABOTAGE, e.how) ? e.how : null;
+          ev.score = clampInt(e.score, 0, 99);
+          ev.goal = clampInt(e.goal || 1, 1, 99);
+          ev.their = clampInt(e.their, 0, 99);
+          ev.repeat = clampInt(e.repeat, 0, 50);
+        }
+      }
+      return ev;
+    })
+    .filter(Boolean)
     // events that need a target must have one
     .filter((e) => !['bonk', 'stomp', 'throw_hit', 'gift', 'wave', 'approach'].includes(e.type) || e.target);
   const npcs = normalizeNpcs(body?.npcs);
@@ -104,7 +125,8 @@ export function normalizeReact(body) {
     player: cleanName(body?.player?.name),
     events,
     npcs,
-    witnesses: NPC_IDS.filter((id) => npcs[id].heard),
+    // the host of a minigame always hears how it went, wherever they're standing
+    witnesses: NPC_IDS.filter((id) => npcs[id].heard || events.some((e) => (e.type === 'minigame' || e.type === 'contest') && e.target === id)),
     transcript: normalizeTranscript(body?.transcript),
     world: normalizeWorld(body?.world),
   };
@@ -137,7 +159,8 @@ function directTargets(ev) {
   }
 }
 
-const isMean = (ev) => PHYSICAL.has(ev.type) || ev.type === 'trample' || ev.type === 'topple' || (ev.type === 'toss_pond' && !!directTargets(ev).length);
+const isMean = (ev) =>
+  PHYSICAL.has(ev.type) || ev.type === 'trample' || ev.type === 'topple' || (ev.type === 'toss_pond' && !!directTargets(ev).length) || (ev.type === 'minigame' && ev.outcome === 'sabotage');
 const isKind = (ev) => KIND.has(ev.type);
 const mentions = (text, id) => !!text && new RegExp('\\b' + CHARACTERS[id].name + '\\b', 'i').test(text);
 
@@ -172,8 +195,43 @@ export function pickResponders(req, max) {
   return out;
 }
 
+// Minigames always push the relationship the right way; the LLM picks how far.
+const MINIGAME_BOUNDS = {
+  win: (ev) => (ev.repeat >= 2 ? [0, 1] : [1, 3]), // the third win of the same game is routine
+  lose: () => [-1, 1],
+  quit: () => [-1, 0],
+  sabotage: () => [-3, -1],
+};
+// Contests: the host's own 1-10 rating decides the direction.
+export function contestBounds(rating, ev) {
+  if (ev.blocked || ev.caution) return [-3, -1];
+  if (rating >= 9) return [2, 3];
+  if (rating >= 7) return [1, 3];
+  if (rating >= 4) return [0, 1];
+  return [-2, 0];
+}
+const contestOutcome = (r) => (r >= 7 ? 'win' : r >= 4 ? 'ok' : 'lose');
+
+// 1-10 from the three 1-5 sub-scores: creativity counts most, effort next, a friendly entry earns one
+// bonus point, and a clearly insulting one (rude 4-5) can't score above 2. The player sees kindness = 6 - rude.
+// Falls back to the reply's affinity_change if the model left the scores out.
+export function contestRating(d) {
+  const n = (k) => Number(d?.[k]);
+  const ok = ['creativity', 'effort', 'rude'].every((k) => Number.isFinite(n(k)) && n(k) >= 1);
+  if (!ok) return { rating: clampInt(5 + 2 * (Number(d?.affinity_change) || 0), 1, 10), scores: null };
+  const c = clampInt(n('creativity'), 1, 5);
+  const e = clampInt(n('effort'), 1, 5);
+  const rude = clampInt(n('rude'), 1, 5);
+  let rating = Math.round(1 + (c - 1) * 1.25 + (e - 1) * 0.75 + (rude <= 2 ? 1 : 0));
+  if (rude >= 4) rating = Math.min(rating, 2);
+  return { rating: clampInt(rating, 1, 10), scores: { creativity: c, effort: e, kindness: 6 - rude } };
+}
+
 // Keep the LLM's judgment consistent with what actually happened in the game.
 function affinityBounds(req, id) {
+  const mg = req.events.find((e) => (e.type === 'minigame' || e.type === 'contest') && e.target === id);
+  if (mg?.type === 'minigame') return MINIGAME_BOUNDS[mg.outcome](mg);
+  if (mg?.type === 'contest') return [-3, 3]; // narrowed once the rating is known
   let kindToMe = false, meanToMe = false, meanToOthers = false;
   for (const ev of req.events) {
     const mine = directTargets(ev).includes(id);
@@ -181,6 +239,9 @@ function affinityBounds(req, id) {
     if (isMean(ev)) mine ? (meanToMe = true) : (meanToOthers = true);
   }
   let b = [-3, 3];
+  // just walking up, eating, taking a free muffin: the mood shows in their words, the score barely moves
+  const neutral = (e) => !isKind(e) && !isMean(e) && e.type !== 'say';
+  if (req.events.every(neutral)) b = [-1, 1];
   if (kindToMe && !meanToMe) b = [0, 3];
   else if (meanToMe && !kindToMe) b = [-3, 0];
   else if (meanToOthers && !kindToMe) b = [-2, 1];
@@ -191,6 +252,10 @@ function affinityBounds(req, id) {
 
 function fallbackCategory(req, id) {
   const evs = req.events;
+  const mg = evs.find((e) => e.type === 'minigame' && e.target === id);
+  if (mg) return { win: 'kind', lose: 'chat', quit: 'upset', sabotage: 'upset' }[mg.outcome];
+  const ct = evs.find((e) => e.type === 'contest' && e.target === id);
+  if (ct) return ct.blocked || ct.caution ? 'upset' : 'kind';
   const mine = (e) => directTargets(e).includes(id);
   if (evs.some((e) => PHYSICAL.has(e.type) && mine(e))) return 'hurt';
   if (evs.some((e) => isMean(e) && mine(e))) return 'upset';
@@ -212,7 +277,16 @@ const FALLBACK_SHAPE = {
 function fallbackReaction(req, id, notes, ms = 0) {
   const cat = fallbackCategory(req, id);
   const [emotion, action, delta] = FALLBACK_SHAPE[cat];
-  return { type: 'reaction', npc: id, say: pick(CHARACTERS[id].fallback[cat]), emotion, action, affinity_change: delta, remember: '', fallback: true, ms, notes };
+  let [lo, hi] = affinityBounds(req, id);
+  const out = { type: 'reaction', npc: id, say: pick(CHARACTERS[id].fallback[cat]), emotion, action, remember: '', fallback: true, ms, notes };
+  const contest = req.events.find((e) => e.type === 'contest' && e.target === id);
+  if (contest) {
+    out.rating = contest.blocked || contest.caution ? 1 : 6;
+    out.outcome = contestOutcome(out.rating);
+    [lo, hi] = contestBounds(out.rating, contest);
+  }
+  out.affinity_change = Math.max(lo, Math.min(hi, delta));
+  return out;
 }
 
 // ---------- one villager's reaction ----------
@@ -220,7 +294,8 @@ function fallbackReaction(req, id, notes, ms = 0) {
 export async function reactAs(env, cfg, req, id, prior) {
   const notes = [];
   const messages = buildReactionMessages(req, id, prior);
-  const [lo, hi] = affinityBounds(req, id);
+  const contest = req.events.find((e) => e.type === 'contest' && e.target === id);
+  let [lo, hi] = affinityBounds(req, id);
   const physicallyHit = req.events.some((e) => PHYSICAL.has(e.type) && e.target === id);
   let totalMs = 0;
 
@@ -231,9 +306,9 @@ export async function reactAs(env, cfg, req, id, prior) {
         model: cfg.model,
         fallbackModels: cfg.fallbackModels,
         messages,
-        schema: REACTION_SCHEMA,
-        maxTokens: 180,
-        temperature: attempt === 0 ? 0.85 : 0.6,
+        schema: contest ? CONTEST_SCHEMA : REACTION_SCHEMA,
+        maxTokens: contest ? 200 : 180,
+        temperature: contest ? 0.5 : attempt === 0 ? 0.85 : 0.6, // judging runs cooler: steadier scores
         timeoutMs: cfg.timeoutMs,
       });
     } catch (err) {
@@ -259,12 +334,27 @@ export async function reactAs(env, cfg, req, id, prior) {
       notes.push('rule:bonk_back-without-being-hit -> shake_head');
       action = 'shake_head';
     }
+    let rating, scores;
+    if (contest) {
+      ({ rating, scores } = contestRating(d));
+      if (!scores) notes.push('output:missing-scores -> rating ' + rating);
+      // flagged entries score low no matter what; a one- or two-word entry can't be a winner
+      const words = (contest.text || '').split(/\s+/).filter(Boolean).length;
+      const cap = contest.blocked || contest.caution ? 1 : contest.injection ? 3 : words <= 2 ? 4 : 10;
+      if (rating > cap) {
+        notes.push('rule:rating ' + rating + ' capped to ' + cap + (words <= 2 && cap === 4 ? ' (too short)' : ' (flagged entry)'));
+        rating = cap;
+      }
+      [lo, hi] = contestBounds(rating, contest);
+    }
     const rawDelta = clampInt(d.affinity_change, -3, 3);
     const delta = Math.max(lo, Math.min(hi, rawDelta));
     if (delta !== rawDelta) notes.push('rule:affinity ' + rawDelta + ' clamped to ' + delta + ' [' + lo + ',' + hi + ']');
     let remember = cleanText(typeof d.remember === 'string' ? d.remember : '', 90);
     if (remember && rejectSay(remember)) remember = '';
-    return { type: 'reaction', npc: id, say, emotion, action, affinity_change: delta, remember, fallback: false, ms: totalMs, notes, jsonMode: res.jsonMode, model: res.model };
+    const out = { type: 'reaction', npc: id, say, emotion, action, affinity_change: delta, remember, fallback: false, ms: totalMs, notes, jsonMode: res.jsonMode, model: res.model };
+    if (contest) Object.assign(out, { rating, scores, outcome: contestOutcome(rating) });
+    return out;
   }
   notes.push('fallback:canned-line');
   return fallbackReaction(req, id, notes, totalMs);
@@ -279,7 +369,7 @@ export async function runReact(env, body, emit) {
   let wellbeing = false;
 
   for (const ev of req.events) {
-    if (ev.type !== 'say') continue;
+    if (ev.type !== 'say' && ev.type !== 'contest') continue;
     const s = screenSpeech(ev.text);
     flags.push(...s.flags);
     Object.assign(ev, { text: s.text, blocked: s.blocked, injection: !!s.injection, wellbeing: !!s.wellbeing });
@@ -300,7 +390,8 @@ export async function runReact(env, body, emit) {
 
   // Llama Guard runs *in parallel* with the first villager's call. If it flags the
   // speech, that first answer is discarded and regenerated without the raw text.
-  const speech = req.events.filter((e) => e.type === 'say' && !e.blocked).map((e) => e.text).join(' / ');
+  const isSpeech = (e) => e.type === 'say' || e.type === 'contest';
+  const speech = req.events.filter((e) => isSpeech(e) && !e.blocked && e.text).map((e) => e.text).join(' / ');
   const guardP = guardOn && speech ? moderate(env, cfg.guardModel, speech).catch((err) => ({ error: String(err.message || err) })) : null;
 
   const prior = [];
@@ -317,7 +408,7 @@ export async function runReact(env, body, emit) {
         const care = g.categories.includes(GUARD_CARE);
         emit({ type: 'flag', flags: ['guard:unsafe ' + g.labels.join(', ') + ' (' + g.ms + 'ms)'] });
         for (const ev of req.events) {
-          if (ev.type !== 'say') continue;
+          if (!isSpeech(ev)) continue;
           if (block) Object.assign(ev, { blocked: true, text: '' });
           else if (care) ev.wellbeing = true;
           else ev.caution = true;
@@ -381,4 +472,94 @@ export async function runBanter(env, body) {
         { speaker: b, say: pick(CHARACTERS[b].fallback.chat), emotion: 'neutral' },
       ];
   return { lines, gossip: '', gossipFor: b, ms: 0, fallback: true, notes: [...notes, 'fallback:canned-banter'] };
+}
+
+// ---------- the finale: good or bad ending ----------
+
+export function normalizeEnding(body) {
+  const kind = body?.kind === 'good' || body?.kind === 'bad' ? body.kind : null;
+  if (!kind) return null;
+  const s = body?.stats && typeof body.stats === 'object' ? body.stats : {};
+  const n = (x, hi = 9999) => clampInt(x, 0, hi);
+  return {
+    kind,
+    player: cleanName(body?.player?.name),
+    npcs: normalizeNpcs(body?.npcs),
+    stats: {
+      good: n(s.good),
+      mean: n(s.mean),
+      bonks: n(s.bonks),
+      flowers: n(s.flowers),
+      towers: n(s.towers),
+      quests: { muffin: !!s.quests?.muffin, garden: !!s.quests?.garden, cog: !!s.quests?.cog },
+      wins: Object.fromEntries(NPC_IDS.map((id) => [id, n(s.wins?.[id], 999)])),
+    },
+  };
+}
+
+function cannedEnding(kind, notes) {
+  const fb = ENDING_FALLBACK[kind];
+  return {
+    kind,
+    title: fb.title,
+    lines: NPC_IDS.map((id) => ({ speaker: id, say: fb.lines[id][0], emotion: fb.lines[id][1] })),
+    epilogue: fb.epilogue,
+    ms: 0,
+    fallback: true,
+    notes: [...notes, 'fallback:canned-ending'],
+  };
+}
+
+export async function runEnding(env, body) {
+  const cfg = getConfig(env);
+  const req = normalizeEnding(body);
+  if (!req) return { error: 'bad ending' };
+  const notes = [];
+  if (cfg.mode === 'none') return cannedEnding(req.kind, ['llm:not-configured']);
+  try {
+    const res = await chatJson(env, {
+      model: cfg.model,
+      fallbackModels: cfg.fallbackModels,
+      messages: buildEndingMessages(req),
+      schema: ENDING_SCHEMA,
+      maxTokens: 520,
+      temperature: 0.85,
+      timeoutMs: cfg.timeoutMs + 8000,
+    });
+    const d = res.data && typeof res.data === 'object' ? res.data : {};
+    const fb = ENDING_FALLBACK[req.kind];
+    const byNpc = {};
+    for (const l of Array.isArray(d.lines) ? d.lines : []) {
+      const speaker = String(l?.speaker || '').toLowerCase();
+      if (!NPC_IDS.includes(speaker) || byNpc[speaker]) continue;
+      const say = cleanSay(l?.say);
+      const why = rejectSay(say);
+      if (why) {
+        notes.push('output:dropped-line-' + speaker + '-' + why);
+        continue;
+      }
+      byNpc[speaker] = { speaker, say, emotion: EMOTIONS.includes(l.emotion) ? l.emotion : req.kind === 'good' ? 'happy' : 'sad' };
+    }
+    if (Object.keys(byNpc).length >= 2) {
+      const lines = NPC_IDS.map((id) => {
+        if (byNpc[id]) return byNpc[id];
+        notes.push('fallback:canned-line-' + id);
+        return { speaker: id, say: fb.lines[id][0], emotion: fb.lines[id][1] };
+      });
+      let epilogue = cleanText(typeof d.epilogue === 'string' ? d.epilogue : '', 420);
+      // the closing words must speak TO the player ("you"), never narrate about them with guessed pronouns
+      const third = /\b(he|him|his|she|her|hers|himself|herself)\b/i.test(epilogue);
+      if (!epilogue || rejectSay(epilogue) || third) {
+        notes.push('fallback:canned-epilogue' + (third ? ' (not second person: "' + epilogue.slice(0, 160) + '")' : ''));
+        epilogue = fb.epilogue;
+      }
+      let title = cleanText(typeof d.title === 'string' ? d.title : '', 48).replace(/["*]/g, '').trim();
+      if (!title || rejectSay(title)) title = fb.title;
+      return { kind: req.kind, title, lines, epilogue, ms: res.ms, fallback: false, notes, model: res.model };
+    }
+    notes.push('output:too-few-valid-lines');
+  } catch (err) {
+    notes.push('llm:error ' + String(err.message || err).slice(0, 120));
+  }
+  return cannedEnding(req.kind, notes);
 }

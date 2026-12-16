@@ -11,6 +11,9 @@ function fresh() {
     deeds: { good: 0, mean: 0 },
     quests: { muffin: false, garden: false, cog: false },
     chaos: { bonks: 0, flowers: 0, towers: 0 },
+    minigames: {}, // per game: { plays, wins, best }
+    ending: null, // 'good' | 'bad' once that ending has played on this save
+    endings: { good: 0, bad: 0 }, // endings reached, ever (kept when the save is reset)
     settings: { music: true }, // player preferences (kept when the save is reset)
   };
 }
@@ -29,6 +32,8 @@ export function loadState() {
         quests: { ...f.quests, ...s.quests },
         chaos: { ...f.chaos, ...s.chaos },
         settings: { ...f.settings, ...s.settings },
+        minigames: { ...f.minigames, ...s.minigames },
+        endings: { ...f.endings, ...s.endings },
       });
     }
   } catch {}
@@ -42,8 +47,8 @@ export function saveState() {
 }
 
 export function resetState() {
-  const settings = state.settings; // keep preferences, forget the relationship
-  Object.assign(state, fresh(), { settings });
+  const { settings, endings } = state; // keep preferences and trophies, forget the relationship
+  Object.assign(state, fresh(), { settings, endings });
   saveState();
 }
 

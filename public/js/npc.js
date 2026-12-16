@@ -8,7 +8,7 @@ import { state } from './state.js';
 const rand = (a, b) => a + Math.random() * (b - a);
 const lerpAngle = (a, b, k) => a + (((((b - a) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * k;
 const SPEED = { biscuit: 2.3, mags: 1.9, quill: 2.6 };
-const ANIM_DUR = { nod: 0.8, shake_head: 0.9, jump: 0.9, spin: 0.7, dance: 3, swing: 0.5, eat: 1.2 };
+const ANIM_DUR = { nod: 0.8, shake_head: 0.9, jump: 0.9, spin: 0.7, dance: 3, swing: 0.5, swing_slow: 1.15, eat: 1.2 };
 
 export class NPC {
   constructor(id, name, rig, world) {
@@ -36,6 +36,8 @@ export class NPC {
     this.emotion = 'neutral';
     this.emotionUntil = 0;
     this.chore = null;
+    this.hostSpot = null; // where to stand while hosting a minigame or during an ending
+    this.duelCool = 0;
     this.stuckT = 0;
     this.lastPos = this.pos.clone();
     rig.root.position.copy(this.pos);
@@ -58,6 +60,7 @@ export class NPC {
 
   // Map the LLM's chosen action onto the body.
   doAction(action, game) {
+    if (this.goalMode === 'duel') return; // mid-duel: the minigame drives the body
     const p = game.player.pos;
     const away = new THREE.Vector3(this.pos.x - p.x, 0, this.pos.z - p.z);
     if (away.lengthSq() < 1e-4) away.set(1, 0, 0);
@@ -158,6 +161,20 @@ export class NPC {
           this.play('swing');
           this.rig.mallet.visible = true;
         }
+      } else if (this.goalMode === 'duel') {
+        // mallet duel (a Mags minigame): close in, then a slow, wobbly wind-up the player can dodge
+        if (this.anim?.type !== 'swing_slow') {
+          if (distP > 1.3) {
+            target = player.pos;
+            speed *= 1.2;
+          }
+          if (distP < 1.8 && t > this.duelCool) {
+            this.play('swing_slow');
+            this.rig.mallet.visible = true;
+            this.rig.showEmote('annoyed', 0.9);
+            this.duelCool = t + 2.0;
+          }
+        }
       } else if (t < this.followUntil) {
         if (distP > 2.3) target = player.pos;
       } else if (this.chore) {
@@ -171,6 +188,8 @@ export class NPC {
       } else if (this.goal) {
         target = this.goal;
         if (this.goalMode === 'run') speed *= 1.9;
+      } else if (this.hostSpot && Math.hypot(this.pos.x - this.hostSpot.x, this.pos.z - this.hostSpot.z) > 0.6) {
+        target = this.hostSpot;
       } else if (!this.partner && t > this.wanderAt && t > this.busyUntil && !game.typing) {
         this.pickWander(game);
       }
@@ -275,10 +294,13 @@ export class NPC {
         case 'eat':
           tiltX = Math.sin(p * Math.PI * 6) * 0.12;
           break;
-        case 'swing': {
+        case 'swing':
+        case 'swing_slow': {
           const m = this.rig.mallet;
-          m.rotation.x = p < 0.4 ? -0.35 - (p / 0.4) * 1.4 : -1.75 + Math.min(1, (p - 0.4) / 0.2) * 3.4;
-          if (!a.hit && p > 0.55) {
+          const slow = a.type === 'swing_slow';
+          const w = slow ? 0.6 : 0.4; // share of the animation spent winding up
+          m.rotation.x = p < w ? -0.35 - (p / w) * 1.4 + (slow ? Math.sin(a.t * 40) * 0.07 : 0) : -1.75 + Math.min(1, (p - w) / 0.2) * 3.4;
+          if (!a.hit && p > w + 0.15) {
             a.hit = true;
             if (distP < 2.2) {
               player.knockback(toP.clone().normalize());
@@ -289,11 +311,13 @@ export class NPC {
         }
       }
       if (p >= 1) {
-        if (a.type === 'swing') {
-          this.rig.mallet.visible = false;
+        if (a.type === 'swing' || a.type === 'swing_slow') {
           this.rig.mallet.rotation.x = -0.35;
-          this.goalMode = 'walk';
-          this.turnAwayUntil = t + 2;
+          if (this.goalMode !== 'duel') {
+            this.rig.mallet.visible = false;
+            this.goalMode = 'walk';
+            this.turnAwayUntil = t + 2;
+          }
         }
         this.anim = null;
       }

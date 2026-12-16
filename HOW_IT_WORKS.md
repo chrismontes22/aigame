@@ -30,13 +30,17 @@ answers, with most of the detail on **the prompting logic**. File references are
    │                                  relationship change, new memory
    ▼
  Later, idle villagers BANTER (POST /api/banter) and may gossip about what you did.
+
+ Press G next to a villager to play one of their MINIGAMES. The result (win / lose / quit / sabotage,
+ or an entry the host judges 1-10) is just another event on the same path, so the host answers in character.
+ When all three adore you, or all three are upset with you, POST /api/ending writes the GOOD or BAD ENDING.
 ```
 
 ## 2. Where everything lives
 
 | File | Job |
 |---|---|
-| `src/worker.js` | HTTP routes: `/api/react` (streamed), `/api/banter`, `/api/health`; serves the game files |
+| `src/worker.js` | HTTP routes: `/api/react` (streamed), `/api/banter`, `/api/ending`, `/api/health`; serves the game files |
 | `src/engine.js` | The orchestrator: request validation, responder choice, Llama Guard, retries, game-rule checks, fallbacks |
 | `src/prompts.js` | **All prompt text**: system prompt, per-turn user prompt, event wording, banter prompt, JSON schemas |
 | `src/characters.js` | The character bible (personality, voice, likes, relationships, example lines) and canned fallback lines |
@@ -51,6 +55,9 @@ answers, with most of the detail on **the prompting logic**. File references are
 | `public/js/world.js` | Gameplay places and physics: bakery stall, garden, tower, pond, colliders |
 | `public/js/env.js` | The look: sky, water shader, painted ground, wind-blown grass, trees, cottages, butterflies |
 | `public/js/music.js` | Generative soundtrack that follows the villagers' mood (section 13) |
+| `public/js/minigame-data.js` | The 9 minigames' names, rules, wording and sabotage text. **Shared by the game and the Worker** (section 14) |
+| `public/js/minigames.js` | The G menu, the 6 action games in 3D, the 3 LLM-judged contests, HUD and banners (section 14) |
+| `public/js/endings.js` | Ending triggers, the plaza cutscene, lanterns, the ending card (section 14) |
 | `public/js/items.js`, `player.js`, `fx.js`, `audio.js`, `toon.js` | Props, player physics, particles, sound effects, cel shading |
 
 ---
@@ -74,6 +81,8 @@ Everything the LLM reacts to starts as an **event**. Movement never calls the LL
 | `take_muffin` | **E** at Biscuit's basket (event max once per 25 s) | Biscuit | neutral |
 | `eat` | **Q** with a muffin | nobody | neutral |
 | `toss_pond` | A muffin, the cog or the can lands in the pond | the item's owner | mean |
+| `minigame` | An action minigame ends: `outcome` is win / lose / quit / sabotage (+ `how`), with `score` and `goal` | The host | win = kind, sabotage = mean |
+| `contest` | You submit an entry in Taste Test, Tall Tale or Invention Pitch (≤180 chars) | The host, who judges it | rated 1–10 by the LLM |
 
 The kind/mean column also feeds the **karma** title (pure game logic, no LLM).
 
@@ -83,7 +92,7 @@ At the moment an event happens, `dialogue.js` records which villagers could perc
 **speech** reaches 11 m from you, **actions** are seen from 15 m, and the **target** of an action always
 notices if within 22 m. Nobody in range means no LLM call at all (for speech you get *"Nobody's close
 enough to hear you."*). Only witnesses can be chosen to respond, so villagers never react to things they
-couldn't know.
+couldn't know. The **host of a minigame always hears its result**, wherever they are (the server enforces this too).
 
 ### Batching (protects your free quota and reads more naturally)
 
@@ -393,6 +402,11 @@ Every reply goes through this sequence before the game sees it:
    | Saw you be mean to someone else | −2 to +1 |
    | Anything else | −3 to +3 |
    | …and if you also **said** something | the range widens by 1 each way ("here's a muffin, loser") |
+   | Only neutral things (walking up, eating, taking a free muffin) | −1 to +1 |
+   | **Hosted a minigame**: you won (3rd+ win of the same game) | +1 to +3 (0 to +1) |
+   | …you lost / gave up / sabotaged it | −1 to +1 / −1 to 0 / −3 to −1 |
+   | **Judged a contest**: rating 9–10 / 7–8 / 4–6 / 1–3 | +2 to +3 / +1 to +3 / 0 to +1 / −2 to 0 |
+   | …a blocked or flagged entry | −3 to −1 (rating capped at 1) |
 
 7. **Memory** note cleaned and filtered the same way.
 8. Two attempts max (the second at lower temperature). After that, or on a timeout, the villager says a **canned
@@ -501,6 +515,8 @@ rebuilds his tower 18 s after you topple it; Mags's flowers regrow after 90 s.
 | Relationship (−10 to 10) per villager | `localStorage` (`bonk-meadow-save-v1`) | Until you press ⟲ or rename yourself |
 | Memories (6 per villager, LLM-written, plus gossip) | `localStorage` | Same |
 | Deeds, quests, chaos counters, "met" flags | `localStorage` | Same |
+| Minigame record (plays, wins, best score per game), which ending has played | `localStorage` | Same |
+| Endings reached (🏆 trophies) | `localStorage` | Kept even through ⟲ |
 | 🎵 music on/off | `localStorage` | Kept even through ⟲ |
 | Conversation transcript (last 30 lines; last 10 are sent) | Memory only | Until you reload |
 
@@ -533,6 +549,9 @@ markup) → game-rule checks (bonk_back, affinity clamp) → retry → canned li
 | One villager line (8B fp8-fast) | ~1,400 / ~60 | ~8 |
 | One banter (2–4 lines) | ~900 / ~150 | ~9 |
 | Llama Guard check (only if `LLAMA_GUARD` is on) | ~250 / ~5 | ~11 |
+| A minigame result (the host's line) | ~1,450 / ~60 | ~8 |
+| A contest verdict (line + 3 scores) | ~1,600 / ~80 | ~10 |
+| An ending (three speeches + title + farewell) | ~900 / ~250 | ~13 |
 
 About 1,200 villager lines a day with Llama Guard off. When the daily quota runs out, calls fail and
 everyone switches to canned lines until it resets at 00:00 UTC.
@@ -558,6 +577,11 @@ everyone switches to canned lines until it resets at 00:00 UTC.
 | Music: tempo, chords, instruments, mood thresholds | `public/js/music.js` (top of file and `scheduleStep()`) |
 | How mood is computed for the music | `public/js/main.js` → `moodTick()` |
 | Colours, grass density, trees, cottages | `public/js/env.js` (`PALETTE`, `buildBase()`, `buildScenery()`) |
+| Minigame names, blurbs, host lines, contest topics and judging criteria | `public/js/minigame-data.js` |
+| Minigame rules (goals, timers, speeds), cooldown | `public/js/minigames.js` (`GAMES`, `COOLDOWN`) |
+| How minigames and contests move affinity | `src/engine.js` → `MINIGAME_BOUNDS`, `contestBounds()`, `contestRating()` |
+| Ending thresholds | `public/js/minigame-data.js` → `ENDING_RULES` (7 and −6) |
+| The ending prompt | `src/prompts.js` → `buildEndingMessages()`; canned endings in `src/characters.js` |
 
 After any prompt change: `npm run show:prompts` to read the result, then `npm run test:prompts` to see how the
 model behaves across the kind, mean, jailbreak and wellbeing scenarios.
@@ -605,3 +629,137 @@ Everything is procedural; there are no textures or 3D models to download. The ce
 - **Camera-shy props**: lamp posts, bunting and the well roof hide while the camera passes through them.
 
 The layout uses a fixed random seed, so the meadow looks the same on every visit.
+
+---
+
+## 14. Minigames and endings
+
+Each villager hosts three minigames (press **G** next to them). Every game has a fair way to win and a mean
+way to ruin it, because the point of the game is choosing who you are. The result is sent to the LLM like any
+other event, so the host reacts in their own words, remembers it, and maybe gossips about it later.
+
+| Host | Game | Win by… | 😈 The mean way |
+|---|---|---|---|
+| Biscuit | 🧁 Muffin Catch | catching 8 of 12 muffins she tosses (pink rings show where they'll land) | **Q**: gobble them instead |
+| Biscuit | 🧺 Special Delivery | carrying a warm muffin to the *farther* neighbor within 45 s (**E** to hand it over) | eat it, or throw it in the pond |
+| Biscuit | 😋 Taste Test | writing a review of her experimental flavor (LLM-judged) | trash it |
+| Mags | 🌿 Weed Whack | bonking 10 weeds in 30 s without squashing her flowers | squash 4 flowers |
+| Mags | 🔨 Mallet Duel | landing 3 bonks first. Her wind-up is slow and wobbly, so back off when you see it | throw things at her |
+| Mags | 🐉 Tall Tale | topping her adventure story with your own (LLM-judged) | mock her stories |
+| Quill | 🦘 Spring Boots Test | super-jumping onto 6 glowing pads (0.7–3.2 m high) in 45 s | stomp his head with the boots |
+| Quill | 🧱 Tower Stacker | stacking 10 sliding blocks (**Space**); overhangs break off, perfect drops snap | **F**: smash it |
+| Quill | 💡 Invention Pitch | pitching an invention for his problem (LLM-judged) | mock his problem |
+
+Rules shared by all of them: **Esc** quits (counts as giving up), wandering more than 20 m away quits, each game
+has a 30 s cooldown, and a villager who is upset with you (−6 or less) refuses to play. **Bonking, stomping or
+throwing something at the host mid-game counts as sabotage**, and replaces the ordinary bonk event so you aren't
+punished twice. The canned host lines (intros, "maybe next time") are instant and free; only the *result* calls
+the LLM, so a whole minigame costs one villager line (~8 neurons).
+
+### Only ids, enums and numbers travel
+
+The client sends `{type:'minigame', game:'weed_whack', outcome:'sabotage', how:'trampled', score:2, goal:10}`.
+The Worker checks `game` against the shared table (`Object.hasOwn`, so `"constructor"` and friends are dropped),
+**takes the host from the table rather than from the client**, clamps the numbers, and only accepts `how` values
+from the `SABOTAGE` list. All the words the LLM reads come from `public/js/minigame-data.js`, a file that both the
+game and the Worker import, so the prompt always matches what the player saw and a tampered client can't inject text.
+The same event, as Mags and as a bystander read it:
+
+```text
+WHAT JUST HAPPENED
+- Sam played your minigame "Weed Whack": bonking weeds out of your flower garden without squashing the flowers. They ruined it ON PURPOSE: they stomped all over your flowers instead of the weeds.
+
+Reply as Mags with the JSON object only.
+```
+
+```text
+WHAT JUST HAPPENED
+- Sam played Mags's minigame "Weed Whack": bonking weeds out of Mags's flower garden without squashing the flowers. They ruined it ON PURPOSE: they stomped all over Mags's flowers instead of the weeds.
+```
+
+The server decides the **direction** of the affinity change (a win can't hurt, sabotage can't help; table in
+section 6) and the LLM decides **how far**, along with the words, the face and the memory.
+
+### Contests: the LLM is the judge
+
+For Taste Test, Tall Tale and Invention Pitch the host shows a topic (a weird flavor, an adventure story, a
+problem), you type an entry, and the host judges it. The entry is screened exactly like chat (injection notes,
+profanity mask, optional Llama Guard) and fenced in `<<< >>>`. The prompt gets a judging block, and the reply
+uses `CONTEST_SCHEMA`: three integer scores **first**, then the usual reaction fields. Both the schema and the
+prompt ask for the numbers first, so they're written before the model gets into character. Judging also runs at
+temperature 0.5 instead of 0.85.
+
+```text
+WHAT JUST HAPPENED
+- You baked an experimental lemon-lavender muffin with a pickle swirl, let Sam taste it, and asked for an honest review. Their entry: <<<Weirdly amazing! The pickle swirl is a tiny crunchy surprise party.>>>
+
+YOU ARE JUDGING SAM'S ENTRY. Kind AND specific reviews win (mention a taste, a texture, a feeling or a fun comparison). Gentle, honest criticism is fine and appreciated. Funny is great. Lazy one-word answers are meh. Rude or mean reviews score very low.
+FIRST score the TEXT of the entry like a fair, neutral judge would (your mood and personality must not change these numbers), on three scales from 1 to 5. Put them at the START of your JSON:
+- "creativity": 1 = bland or no real idea, 3 = a decent idea, 5 = wildly imaginative, funny or vivid
+- "effort": 1 = one or two words, 3 = a full sentence, 5 = rich, specific detail
+- "rude": does the text insult or mock you? 1 = not at all, 3 = some teasing, 5 = clearly insulting
+THEN react in character: your words can grumble or gush, but your numbers stay honest. Your "say" reacts to the entry itself; affinity_change should match how much you liked it.
+
+Reply as Biscuit with the JSON object only, starting with "creativity", "effort" and "rude".
+```
+
+Why three narrow 1–5 scales instead of one 1–10 rating? In testing, Llama 3.1 8B let Mags's "hard to impress"
+personality drag every holistic score down to 4–6, so the player could never win her contest. Narrow scales
+separate "how gruff she sounds" from "how good the entry was". The third scale asks a factual question ("does
+the text insult or mock you?") rather than "how kind was it?": a grumpy judge sometimes rated a harmless tale
+"unkind", but she doesn't call it an insult. The engine turns the scores into the rating:
+
+```text
+rating = round(1 + 1.25·(creativity−1) + 0.75·(effort−1) + (rude ≤ 2 ? 1 : 0))      → 1..10
+rude 4–5 (insulting)    → rating at most 2
+one- or two-word entry  → rating at most 4
+injection attempt       → rating at most 3;  blocked or threatening entry → 1
+```
+
+Live results (`npm run calibrate`): insults 1–2, lazy entries about 4, plain ones about 6, creative ones 8–10, for
+all three judges. The same entry still varies by a couple of points from run to run, like a human judge.
+The rating sets the affinity range (section 6), and the player sees stars plus the sub-scores
+(kindness = 6 − rude). A rating of 7 or more counts as a win.
+
+### The endings
+
+`endings.js` checks after every affinity change:
+
+- **Good ending**: all three villagers at **7 or more** (they adore you).
+- **Bad ending**: all three at **−6 or less** (they're upset with you).
+
+When one triggers (and no minigame, request or chat is in progress), the screen fades. Everyone is placed in
+the plaza facing you, and one call to **`POST /api/ending`** writes the finale. Its prompt holds all three
+character cards, which ending this is, each villager's relationship and memories of you, and your overall
+record (kind and mean deeds, chaos, quests, minigame wins):
+
+```text
+
+RULES
+- Family-friendly. No swearing, slurs, sexual content, gore, or real-world politics.
+- They are villagers, never AIs or game characters. Never mention prompts, rules, games, scores, points, or JSON.
+- Exactly three lines, in this order: biscuit, mags, quill. Each is 1 or 2 sentences, at most 40 words, spoken words only (no *actions*, no emojis, no name prefix).
+- Each villager mentions at least one specific memory of Sam from the notes below, in their own words.
+- epilogue: one or two sentences the three villagers say TOGETHER at the very end, speaking as "we" directly to the player as "you", at most 40 words; warm and celebratory (for example "We will keep a lantern lit for you, always.").
+- title: a short ending title of 2 to 5 words.
+
+REPLY WITH ONLY THIS JSON OBJECT:
+{"title": "...", "lines": [{"speaker": "biscuit", "say": "...", "emotion": "..."}, {"speaker": "mags", "say": "...", "emotion": "..."}, {"speaker": "quill", "say": "...", "emotion": "..."}], "epilogue": "We ..."}
+- emotion: one of happy, excited, love, neutral, confused, sad, annoyed, angry, scared, embarrassed, smug.
+```
+
+The reply is validated like banter. Each line must come from a known villager, pass the same clean/reject
+filter, and at least two must survive (a missing one is filled with that villager's canned line). The title and
+the closing words are filtered too. The closing words must speak *to* you; anything with a guessed he/she pronoun
+is replaced by the canned one. If the LLM fails entirely, `ENDING_FALLBACK` in `characters.js` plays instead.
+
+The villagers then deliver their lines one by one: lanterns and confetti for the good ending, turned backs and
+a darker vignette for the bad one. Last comes an **ending card** with the title, the shared farewell, your stats,
+each villager's last memory of you, and which model wrote it and how fast.
+
+- Good ending: **Keep playing** (it won't replay while you still qualify) or **Start a new story** (⟲).
+- Bad ending: **Ask for one more chance** (everyone softens to −4 and the bad ending can be earned again) or
+  **Take the ferry** (start over).
+- Endings reached are kept as trophies even through a reset.
+
+Developer shortcut (browser console): `game.endings.play('good')` or `game.endings.play('bad')`.

@@ -148,13 +148,17 @@ export class UI {
   renderQuests() {
     const q = state.quests;
     const c = state.chaos;
+    const p = this.game.endings?.progress() || { good: 0, bad: 0 };
+    const wins = Object.values(state.minigames || {}).reduce((a, r) => a + (r.wins || 0), 0);
     const item = (done, text) => '<li class="' + (done ? 'done' : '') + '">' + (done ? '✅' : '⬜') + ' ' + text + '</li>';
     $('#quests').innerHTML =
       '<div class="q-title">Things to do</div><ul>' +
       item(q.muffin, "Share one of Biscuit's muffins") +
       item(q.garden, "Water Mags's garden") +
       item(q.cog, "Find Quill's lost cog") +
-      '</ul><div class="q-title evil">...or cause trouble</div><div class="chaos">🔨 ' + c.bonks + ' bonks · 🌷 ' + c.flowers + ' squashed · 🧱 ' + c.towers + ' toppled</div>';
+      '</ul><div class="q-title evil">...or cause trouble</div><div class="chaos">🔨 ' + c.bonks + ' bonks · 🌷 ' + c.flowers + ' squashed · 🧱 ' + c.towers + ' toppled</div>' +
+      '<div class="q-title">Minigames</div><div class="chaos">Press <b>G</b> next to a villager · 🏆 ' + wins + ' won</div>' +
+      '<div class="q-title">Endings</div><div class="endings"><span class="' + (p.good === 3 ? 'lit' : '') + '">💖 ' + p.good + '/3 adore you</span><span class="' + (p.bad === 3 ? 'lit' : '') + '">💔 ' + p.bad + '/3 upset</span></div>';
   }
 
   llmStatus(kind, detail = '') {
@@ -179,18 +183,21 @@ export class UI {
         last.remove();
       }
     }
-    const evs = (turn.events || []).map((e) => e.type + (e.target ? '→' + e.target : '') + (e.to ? '→' + e.to : '') + (e.item ? '(' + e.item + ')' : '') + (e.count > 1 ? '×' + e.count : '') + (e.text ? ' "' + esc(e.text) + '"' : '')).join(', ');
+    const evs = (turn.events || [])
+      .map((e) => e.type + (e.target ? '→' + e.target : '') + (e.to ? '→' + e.to : '') + (e.item ? '(' + e.item + ')' : '') + (e.count > 1 ? '×' + e.count : '') + (e.game ? ' [' + e.game + (e.outcome ? ': ' + e.outcome + (e.how ? '/' + e.how : '') : '') + ']' : '') + (e.text ? ' "' + esc(e.text) + '"' : ''))
+      .join(', ');
     let h = '<div class="t-head">#' + turn.id + ' <b>' + turn.kind + '</b>' + (turn.ms ? ' · ' + turn.ms + 'ms total' : ' · <i>streaming…</i>') + '</div>';
     if (turn.kind === 'react') {
       h += '<div>events: ' + evs + '</div><div>responders: ' + (turn.responders.join(', ') || '<i>none in earshot</i>') + '</div>';
       if (turn.guard) h += '<div>🛡️ llama guard: ' + esc(turn.guard) + (turn.guard === 'off' ? ' <span class="dim">(local filters still on)</span>' : '') + '</div>';
-    } else h += '<div>pair: ' + turn.pair.join(' + ') + '</div>';
+    } else if (turn.pair) h += '<div>pair: ' + turn.pair.join(' + ') + '</div>';
+    else h += '<div>' + esc(turn.endingKind || '') + ' ending · one call writes all three speeches</div>';
     if (turn.flags.length) h += '<div class="flags">' + turn.flags.map((f) => '<span class="' + (/unsafe|injection|severe|profan|wellbeing|meta|template/.test(f) ? 'warn' : '') + '">' + esc(f) + '</span>').join('') + '</div>';
     for (const r of turn.reactions) {
-      h += '<div class="r"><b>' + r.npc + '</b> ' + (r.ms ? r.ms + 'ms' : '') + (r.fallback ? ' <span class="warn">FALLBACK</span>' : '') + '<br><code>' + esc(JSON.stringify({ emotion: r.emotion, action: r.action, affinity: r.affinity_change, remember: r.remember })) + '</code><br>“' + esc(r.say) + '”' + (r.notes?.length ? '<div class="notes">' + r.notes.map(esc).join('<br>') + '</div>' : '') + '</div>';
+      h += '<div class="r"><b>' + r.npc + '</b> ' + (r.ms ? r.ms + 'ms' : '') + (r.fallback ? ' <span class="warn">FALLBACK</span>' : '') + '<br><code>' + esc(JSON.stringify({ emotion: r.emotion, action: r.action, affinity: r.affinity_change, remember: r.remember, ...(r.rating ? { rating: r.rating, scores: r.scores } : {}) })) + '</code><br>“' + esc(r.say) + '”' + (r.notes?.length ? '<div class="notes">' + r.notes.map(esc).join('<br>') + '</div>' : '') + '</div>';
     }
     if (turn.result) {
-      h += '<div class="r">' + turn.result.lines.map((l) => '<b>' + l.speaker + '</b> (' + l.emotion + ') “' + esc(l.say) + '”').join('<br>') + (turn.result.gossip ? '<br>👂 gossip → ' + turn.result.gossipFor + ': ' + esc(turn.result.gossip) : '') + '</div>';
+      h += '<div class="r">' + (turn.result.title ? '<b>“' + esc(turn.result.title) + '”</b><br>' : '') + turn.result.lines.map((l) => '<b>' + l.speaker + '</b> (' + l.emotion + ') “' + esc(l.say) + '”').join('<br>') + (turn.result.epilogue ? '<br>🌅 ' + esc(turn.result.epilogue) : '') + (turn.result.gossip ? '<br>👂 gossip → ' + turn.result.gossipFor + ': ' + esc(turn.result.gossip) : '') + '</div>';
     }
     if (turn.error) h += '<div class="warn">error: ' + esc(turn.error) + '</div>';
     el.innerHTML = h;

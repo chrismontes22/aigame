@@ -12,6 +12,8 @@ import { state, loadState, saveState, resetState, NPC_IDS } from './state.js';
 import { initAudio, sfx, setMuted, isMuted } from './audio.js';
 import { music } from './music.js';
 import { PALETTE, SUN_OFFSET, setViewer } from './env.js';
+import { Minigames } from './minigames.js';
+import { Endings } from './endings.js';
 
 const NAMES = { biscuit: 'Biscuit', mags: 'Mags', quill: 'Quill' };
 const ITEM_LABEL = { muffin: 'the muffin', flower: 'the flower', cog: 'the cog', can: 'the watering can' };
@@ -65,6 +67,8 @@ for (const id of NPC_IDS) {
 }
 game.dialogue = new Dialogue(game);
 game.ui = new UI(game);
+game.minigames = new Minigames(game);
+game.endings = new Endings(game);
 game.ui.llmStatus('ok');
 
 if (state.quests.cog) {
@@ -74,7 +78,7 @@ if (state.quests.cog) {
   game.world.tower.setCog(makeCog());
 }
 
-const { world, items, player, ui, dialogue, fx } = game;
+const { world, items, player, ui, dialogue, fx, minigames, endings } = game;
 const xz = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const tmp = new THREE.Vector3();
 
@@ -83,8 +87,9 @@ const lastWave = {};
 const recentMean = []; // timestamps of mean deeds, for the music's mood
 game.emit = (ev) => {
   ev.pos = ev.pos || player.pos.clone();
-  const good = ev.type === 'gift' || ev.type === 'water' || (ev.type === 'wave' && game.time - (lastWave[ev.target] ?? -99) > 30);
-  const mean = ['bonk', 'stomp', 'throw_hit', 'trample', 'topple'].includes(ev.type) || (ev.type === 'toss_pond' && ev.item !== 'flower');
+  const good = ev.type === 'gift' || ev.type === 'water' || (ev.type === 'wave' && game.time - (lastWave[ev.target] ?? -99) > 30) || (ev.type === 'minigame' && ev.outcome === 'win');
+  const mean =
+    ['bonk', 'stomp', 'throw_hit', 'trample', 'topple'].includes(ev.type) || (ev.type === 'toss_pond' && ev.item !== 'flower') || (ev.type === 'minigame' && ev.outcome === 'sabotage');
   if (ev.type === 'wave') lastWave[ev.target] = game.time;
   if (good) {
     state.deeds.good++;
@@ -97,7 +102,7 @@ game.emit = (ev) => {
   saveState();
   ui.renderKarma();
   ui.renderQuests();
-  dialogue.event(ev);
+  return dialogue.event(ev);
 };
 
 function nearestNpc(maxD, needFront = false) {
@@ -117,6 +122,7 @@ function nearestNpc(maxD, needFront = false) {
 
 game.resolveBonk = () => {
   const f = player.forward;
+  if (minigames.swing(player.pos.clone().addScaledVector(f, 1.1))) return; // e.g. a weed in Weed Whack
   let best = null;
   let bd = 2.2;
   for (const n of game.npcList) {
@@ -129,11 +135,12 @@ game.resolveBonk = () => {
   }
   if (best) {
     const dir = new THREE.Vector3(best.pos.x - player.pos.x, 0, best.pos.z - player.pos.z).normalize();
+    if (minigames.intercept('bonk', best, dir)) return; // a point in the mallet duel
     best.onBonked(dir);
     sfx.bonk();
     fx.burst(tmp.set(best.pos.x, best.pos.y + best.height, best.pos.z), { count: 8, color: '#ffe34d', speed: 2, up: 2, life: 0.5 });
     state.chaos.bonks++;
-    game.emit({ type: 'bonk', target: best.id });
+    if (!minigames.hurt('bonk', best)) game.emit({ type: 'bonk', target: best.id });
     return;
   }
   const tw = world.tower;
@@ -142,37 +149,37 @@ game.resolveBonk = () => {
   const front = player.pos.clone().addScaledVector(f, 1.1);
   if (world.garden.inBed(front.x, front.z) && player.pos.y < 0.8) {
     const n = world.garden.trample(front.x, front.z, 0.9, game.time);
-    if (n) {
-      sfx.trample();
-      fx.burst(front.setY(0.5), { count: 10, color: '#ff9ecb' });
-      state.chaos.flowers += n;
-      game.emit({ type: 'trample', count: n, pos: front });
-    }
+    if (n) trampled(n, front);
   }
 };
+
+function trampled(n, pos) {
+  sfx.trample();
+  fx.burst(tmp.set(pos.x, 0.5, pos.z), { count: 12, color: '#ff9ecb' });
+  state.chaos.flowers += n;
+  if (!minigames.trample(n)) game.emit({ type: 'trample', count: n, pos: pos.clone() });
+}
 
 game.onTowerHit = (dir) => {
   if (!world.tower.topple(dir)) return;
   sfx.topple();
   game.toppledAt = game.time;
   state.chaos.towers++;
-  game.emit({ type: 'topple', pos: world.tower.pos.clone() });
+  if (!minigames.towerToppled()) game.emit({ type: 'topple', pos: world.tower.pos.clone() });
 };
 
 game.onStomp = (npc) => {
+  if (minigames.intercept('stomp', npc, new THREE.Vector3())) return;
   npc.onBonked(new THREE.Vector3());
   state.chaos.bonks++;
-  game.emit({ type: 'stomp', target: npc.id });
+  if (!minigames.hurt('stomp', npc)) game.emit({ type: 'stomp', target: npc.id });
 };
 
 game.onPlayerLand = (pos) => {
+  minigames.land(pos); // spring-boot pads, weeds
   if (!world.garden.inBed(pos.x, pos.z, 0.1) || pos.y > 0.5) return;
   const n = world.garden.trample(pos.x, pos.z, 1.1, game.time);
-  if (!n) return;
-  sfx.trample();
-  fx.burst(tmp.set(pos.x, 0.5, pos.z), { count: 12, color: '#ff9ecb' });
-  state.chaos.flowers += n;
-  game.emit({ type: 'trample', count: n, pos: pos.clone() });
+  if (n) trampled(n, pos);
 };
 
 game.onThrowHit = (it, npc) => {
@@ -183,7 +190,7 @@ game.onThrowHit = (it, npc) => {
     fx.burst(it.obj.position, { count: 14, color: '#a0612b', speed: 2.5 });
   }
   state.chaos.bonks++;
-  game.emit({ type: 'throw_hit', target: npc.id, item: it.kind });
+  if (!minigames.hurt('throw', npc)) game.emit({ type: 'throw_hit', target: npc.id, item: it.kind });
 };
 
 game.onPondSplash = (it) => {
@@ -195,10 +202,12 @@ game.onPondSplash = (it) => {
     items.consume(it, 25, new THREE.Vector3(x, 0, z));
   } else if (it.kind === 'can') items.consume(it, 15);
   else items.consume(it, 40);
-  if (it.kind !== 'flower') game.emit({ type: 'toss_pond', item: it.kind, pos });
+  if (it.kind !== 'flower' && !minigames.pondSplash(it)) game.emit({ type: 'toss_pond', item: it.kind, pos });
 };
 
-game.onBonkedByNpc = (npc) => ui.toast(npc.name + ' bonked you back!');
+game.onBonkedByNpc = (npc) => {
+  if (!minigames.npcHitPlayer(npc)) ui.toast(npc.name + ' bonked you back!');
+};
 
 // ---------- player verbs ----------
 let lastMuffinEvent = -99;
@@ -258,6 +267,7 @@ function give(it, npc) {
     else items.consume(it, 40);
   });
   game.emit({ type: 'gift', target: npc.id, item: it.kind });
+  minigames.give(it, npc); // Special Delivery
 }
 
 function water(can) {
@@ -288,7 +298,7 @@ function eat() {
   sfx.eat();
   player.actionT = 0.8;
   fx.burst(tmp.set(player.pos.x, player.pos.y + 1.2, player.pos.z), { count: 10, color: '#a0612b', speed: 1 });
-  game.emit({ type: 'eat', item: 'muffin' });
+  if (!minigames.eat(it)) game.emit({ type: 'eat', item: 'muffin' });
 }
 
 function attack() {
@@ -297,6 +307,13 @@ function attack() {
     items.throw(player);
     sfx.swing();
   } else player.startSwing();
+}
+
+function openPlay() {
+  if (minigames.active) return ui.toast('Finish this game first (Esc to quit).');
+  const npc = nearestNpc(4);
+  if (!npc) return ui.toast('Walk up to a villager and press G to play a minigame.');
+  minigames.openMenu(npc);
 }
 
 function wave() {
@@ -342,8 +359,12 @@ chatInput.addEventListener('keydown', (e) => {
 const keys = new Set();
 let jumpPressed = false;
 addEventListener('keydown', (e) => {
-  if (!game.started || game.typing) return;
+  if (!game.started || game.typing || game.cutscene) return;
   const k = e.key.toLowerCase();
+  if (!e.repeat && minigames.key(k)) {
+    e.preventDefault();
+    return;
+  }
   if (k === 'enter' || k === 't') {
     e.preventDefault();
     return openChat();
@@ -360,6 +381,7 @@ addEventListener('keydown', (e) => {
   if (k === 'q') eat();
   if (k === 'h') wave();
   if (k === 'm') toggleMusic();
+  if (k === 'g') openPlay();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -383,6 +405,10 @@ renderer.domElement.addEventListener('wheel', (e) => {
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
 function readInput() {
+  if (minigames.freeze || game.cutscene) {
+    jumpPressed = false;
+    return { x: 0, z: 0, jumpPressed: false, jumpHeld: false, sprint: false };
+  }
   const k = (c) => keys.has(c);
   const input = {
     x: (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0),
@@ -398,6 +424,7 @@ function readInput() {
 // ---------- ambient behaviour: greetings, chores ----------
 const greet = Object.fromEntries(NPC_IDS.map((id) => [id, { near: false, last: -999 }]));
 function greetings() {
+  if (game.cutscene || minigames.active) return;
   for (const n of game.npcList) {
     const g = greet[n.id];
     const d = xz(n.pos, player.pos);
@@ -430,6 +457,9 @@ function chores() {
 }
 
 function updateHint() {
+  if (game.cutscene) return ui.hint('');
+  const mh = minigames.hint();
+  if (mh) return ui.hint(mh);
   const parts = [];
   const held = player.holding;
   if (held) {
@@ -448,6 +478,7 @@ function updateHint() {
   }
   const talk = nearestNpc(4, true);
   parts.push('<b>Enter</b> talk' + (talk ? ' to ' + talk.name : ''));
+  if (talk) parts.push('<b>G</b> play');
   parts.push('<b>H</b> wave', '<b>Space</b> jump');
   ui.hint(parts.join(' · '));
 }
@@ -477,6 +508,7 @@ function begin() {
   ui.renderRelations();
   ui.renderKarma();
   ui.renderQuests();
+  endings.check();
   ui.log('system', 'Welcome to Bonk Meadow, ' + state.playerName + '. Be kind or be a menace. They will remember either way.');
   fetch('/api/health')
     .then((r) => r.json())
@@ -562,6 +594,8 @@ function frame(now) {
     greetings();
     chores();
     dialogue.tick(game.time);
+    minigames.update(dt, game.time);
+    endings.update(dt);
     if ((hintT -= dt) < 0) {
       hintT = 0.15;
       updateHint();
@@ -570,7 +604,8 @@ function frame(now) {
       moodT = 1;
       moodTick();
     }
-    cam.target.lerp(tmp.set(player.pos.x, player.pos.y + 1.3, player.pos.z), 1 - Math.exp(-10 * dt));
+    const focus = endings.camFocus || minigames.camFocus; // cutscenes and the stacker aim the camera
+    cam.target.lerp(focus || tmp.set(player.pos.x, player.pos.y + 1.3, player.pos.z), 1 - Math.exp(-(focus ? 4 : 10) * dt));
   } else {
     // title screen: slow orbit
     for (const n of game.npcList) n.update(dt, game.time, game);
@@ -578,7 +613,7 @@ function frame(now) {
     cam.target.lerp(tmp.set(0, 1.5, 2), 0.05);
   }
   const cp = Math.cos(cam.pitch);
-  const d = game.started ? cam.dist : 24;
+  const d = game.started ? endings.camDist || minigames.camDist || cam.dist : 24;
   camera.position.set(cam.target.x + Math.sin(cam.yaw) * cp * d, cam.target.y + Math.sin(cam.pitch) * d, cam.target.z + Math.cos(cam.yaw) * cp * d);
   camera.position.y = Math.max(0.6, camera.position.y);
   camera.lookAt(cam.target);
