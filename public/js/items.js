@@ -1,6 +1,9 @@
-// Pick-up-able things: muffins, wildflowers, Quill's cog, Mags's watering can.
+// Pick-up-able things: muffins, wildflowers, Mags's watering can, and the lost things (see lost-data.js).
 import * as THREE from 'three';
-import { makeMuffin, makeFlower, makeCog, makeCan, COG_SPOTS, FLOWER_SPOTS } from './world.js';
+import { makeMuffin, makeFlower, makeCog, makeCan, makeCompass, makeSpyglass, makeSpoon, FLOWER_SPOTS } from './world.js';
+import { LOST, LOST_IDS, LOST_SPOTS } from './lost-data.js';
+
+const MAKERS = { muffin: makeMuffin, flower: makeFlower, cog: makeCog, can: makeCan, compass: makeCompass, spyglass: makeSpyglass, spoon: makeSpoon };
 
 const v = new THREE.Vector3();
 
@@ -10,13 +13,16 @@ export class Items {
     this.world = world;
     this.list = [];
     FLOWER_SPOTS.forEach(([x, z]) => this.spawn('flower', new THREE.Vector3(x, 0, z), { home: new THREE.Vector3(x, 0, z) }));
-    const [cx, cz] = COG_SPOTS[Math.floor(Math.random() * COG_SPOTS.length)];
-    this.cog = this.spawn('cog', new THREE.Vector3(cx, 0, cz));
+    // each lost thing hides at its own random spot
+    const spots = [...LOST_SPOTS].sort(() => Math.random() - 0.5);
+    this.lost = {};
+    LOST_IDS.forEach((id, i) => (this.lost[id] = this.spawn(id, new THREE.Vector3(spots[i][0], 0, spots[i][1]), { lost: true })));
+    this.cog = this.lost.cog;
     this.can = this.spawn('can', world.garden.canHome.clone(), { home: world.garden.canHome.clone() });
   }
 
   spawn(kind, pos, extra = {}) {
-    const obj = { muffin: makeMuffin, flower: makeFlower, cog: makeCog, can: makeCan }[kind]();
+    const obj = MAKERS[kind]();
     const it = { kind, obj, state: 'ground', vel: new THREE.Vector3(), pos: pos.clone(), ttl: Infinity, respawnAt: 0, ...extra };
     obj.position.copy(pos);
     this.scene.add(obj);
@@ -36,6 +42,12 @@ export class Items {
       }
     }
     return best;
+  }
+
+  // a random hiding spot for a lost thing that went into the pond
+  randomSpot() {
+    const [x, z] = LOST_SPOTS[Math.floor(Math.random() * LOST_SPOTS.length)];
+    return new THREE.Vector3(x, 0, z);
   }
 
   pickUp(it, player) {
@@ -116,10 +128,11 @@ export class Items {
           this.consume(it);
           continue;
         }
-        if (it.kind === 'cog') {
+        if (it.lost) {
+          // lost things bob, spin and sparkle so they're easy to spot
           it.obj.rotation.y += dt * 1.5;
           it.obj.position.y = 0.45 + Math.sin(t * 2.5) * 0.08;
-          if (Math.random() < dt * 4) game.fx.burst(it.obj.position, { count: 1, color: '#fff3a0', speed: 0.4, up: 1.2, gravity: 0, life: 0.6, size: 0.6 });
+          if (Math.random() < dt * 4) game.fx.burst(it.obj.position, { count: 1, color: LOST[it.kind].sparkle, speed: 0.4, up: 1.2, gravity: 0, life: 0.6, size: 0.6 });
         }
         continue;
       }

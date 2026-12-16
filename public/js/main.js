@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
-import { createWorld, makeCog, COG_SPOTS } from './world.js';
+import { createWorld, makeCog } from './world.js';
+import { LOST, LOST_IDS } from './lost-data.js';
 import { buildRig, setPlayerLook } from './rig.js';
 import { Player } from './player.js';
 import { NPC } from './npc.js';
@@ -17,7 +18,9 @@ import { Endings } from './endings.js';
 import { Wardrobe, renderPicker } from './wardrobe.js';
 
 const NAMES = { biscuit: 'Biscuit', mags: 'Mags', quill: 'Quill' };
-const ITEM_LABEL = { muffin: 'the muffin', flower: 'the flower', cog: 'the cog', can: 'the watering can' };
+// each villager's minigames have their own music (see music.js)
+const GAME_THEME = { biscuit: 'bake', mags: 'quest', quill: 'chip' };
+const ITEM_LABEL = { muffin: 'the muffin', flower: 'the flower', cog: 'the cog', can: 'the watering can', compass: 'the compass', spyglass: 'the spyglass', spoon: 'the wooden spoon' };
 const params = new URLSearchParams(location.search);
 loadState();
 
@@ -34,7 +37,7 @@ const effect = new OutlineEffect(renderer, { defaultThickness: 0.0042, defaultCo
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(PALETTE.horizon, 70, 300);
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 1200);
-// warm key light + cool sky fill: shadows read as soft lavender-blue instead of grey
+// warm key light + cool sky fill: shadows read as soft lavender-blue instead of gray
 const hemi = new THREE.HemisphereLight('#d4e6ff', '#b39a72', 1.25);
 const sun = new THREE.DirectionalLight('#fff0d4', 2.55);
 sun.position.copy(SUN_OFFSET);
@@ -76,12 +79,13 @@ game.lights = { hemi, sun };
 game.music = music; // handy in the console: game.music.scene
 game.ui.llmStatus('ok');
 
-if (state.quests.cog) {
-  // returning player who already gave Quill his cog
-  game.items.consume(game.items.cog);
-  game.items.cog.respawnAt = 0;
-  game.world.tower.setCog(makeCog());
+// a returning player: things already given back stay with their owners
+for (const id of LOST_IDS) {
+  if (!state.quests[id]) continue;
+  game.items.consume(game.items.lost[id]);
+  game.items.lost[id].respawnAt = 0;
 }
+if (state.quests.cog) game.world.tower.setCog(makeCog());
 
 const { world, items, player, ui, dialogue, fx, minigames, endings } = game;
 const xz = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -152,7 +156,7 @@ game.resolveBonk = () => {
   tmp.set(tw.pos.x - player.pos.x, 0, tw.pos.z - player.pos.z);
   if (tw.standing && tmp.length() < 2.5 && tmp.normalize().dot(f) > 0.2) return game.onTowerHit(f.clone());
   const front = player.pos.clone().addScaledVector(f, 1.1);
-  if (world.garden.inBed(front.x, front.z) && player.pos.y < 0.8) {
+  if (world.garden.inBed(front.x, front.z) && player.pos.y < 0.8 && !minigames.live()?.gentle) {
     const n = world.garden.trample(front.x, front.z, 0.9, game.time);
     if (n) trampled(n, front);
   }
@@ -181,7 +185,7 @@ game.onStomp = (npc) => {
 };
 
 game.onPlayerLand = (pos) => {
-  minigames.land(pos); // spring-boot pads, weeds
+  if (minigames.land(pos)) return; // spring-boot pads, weeds (landing on a weed spares the flowers)
   if (!world.garden.inBed(pos.x, pos.z, 0.1) || pos.y > 0.5) return;
   const n = world.garden.trample(pos.x, pos.z, 1.1, game.time);
   if (n) trampled(n, pos);
@@ -202,9 +206,8 @@ game.onPondSplash = (it) => {
   sfx.splash();
   fx.burst(it.obj.position, { count: 18, color: '#bfe9ff', speed: 2, up: 4.5 });
   const pos = it.obj.position.clone();
-  if (it.kind === 'cog') {
-    const [x, z] = COG_SPOTS[Math.floor(Math.random() * COG_SPOTS.length)];
-    items.consume(it, 25, new THREE.Vector3(x, 0, z));
+  if (LOST[it.kind]) {
+    items.consume(it, 25, items.randomSpot()); // washes up somewhere else
   } else if (it.kind === 'can') items.consume(it, 15);
   else items.consume(it, 40);
   if (it.kind !== 'flower' && !minigames.pondSplash(it)) game.emit({ type: 'toss_pond', item: it.kind, pos });
@@ -233,7 +236,7 @@ function interact() {
   if (it) {
     items.pickUp(it, player);
     sfx.pickup();
-    if (it.kind === 'cog') ui.toast('A shiny brass cog! Quill has been looking for this...');
+    if (LOST[it.kind]) ui.toast(LOST[it.kind].toast);
     if (it.kind === 'can') ui.toast("Mags's watering can. The garden looks thirsty.");
     return;
   }
@@ -255,16 +258,24 @@ function give(it, npc) {
   sfx.give();
   fx.burst(tmp.set(npc.pos.x, npc.pos.y + npc.height, npc.pos.z), { count: 10, color: '#ff8fc8', speed: 1.5, up: 2.5, gravity: 2 });
   if (it.kind === 'muffin') state.quests.muffin = true;
-  if (it.kind === 'cog' && npc.id === 'quill') state.quests.cog = true;
+  const returned = LOST[it.kind]?.owner === npc.id;
+  if (returned) {
+    state.quests[it.kind] = true;
+    ui.toast(LOST[it.kind].icon + ' Returned to ' + npc.name + '!');
+  }
   items.give(it, npc, (it) => {
     if (it.kind === 'muffin') {
       npc.play('eat');
       sfx.eat();
       items.consume(it);
-    } else if (it.kind === 'cog' && npc.id === 'quill') {
+    } else if (it.kind === 'cog' && returned) {
       it.state = 'installed';
       world.tower.setCog(it.obj);
-    } else if (it.kind === 'cog') {
+    } else if (returned) {
+      items.consume(it); // back with its owner for good
+      it.respawnAt = 0;
+    } else if (LOST[it.kind]) {
+      // not theirs: they hand it back
       items.release(it);
       it.state = 'flying';
       it.vel.set(0, 1, 0);
@@ -426,7 +437,7 @@ function readInput() {
   return input;
 }
 
-// ---------- ambient behaviour: greetings, chores ----------
+// ---------- ambient behavior: greetings, chores ----------
 const greet = Object.fromEntries(NPC_IDS.map((id) => [id, { near: false, last: -999 }]));
 function greetings() {
   if (game.cutscene || minigames.active) return;
@@ -552,7 +563,7 @@ document.getElementById('wardrobe-btn').addEventListener('click', (e) => {
   e.currentTarget.blur();
   if (game.started) game.wardrobe.toggle();
 });
-// the same colour / hat / accessory picker on the start screen
+// the same color / hat / accessory picker on the start screen
 renderPicker(document.getElementById('start-look'), (look) => setPlayerLook(playerRig, look));
 // The music turns moodier when the villagers are upset with you (LLM affinity) or you've been bonking lately.
 function moodTick() {
@@ -597,7 +608,9 @@ function frame(now) {
     endings.update(dt);
     // the villagers can see when you're dripping wet (see "WHAT YOU CAN SEE" in the prompt)
     if (world.pond.contains(player.pos.x, player.pos.z) && player.pos.y < 0.6) player.wetUntil = game.time + 30;
-    music.setScene(endings.musicScene || (minigames.active && !minigames.active.contest ? 'minigame' : 'normal'));
+    const mgA = minigames.active;
+    music.setScene(endings.musicScene || (mgA ? (mgA.contest ? 'think' : GAME_THEME[mgA.host.id]) : 'normal'));
+    music.setHurry(!!(mgA && !mgA.over && mgA.timeLeft != null && mgA.timeLeft < 10));
     if ((hintT -= dt) < 0) {
       hintT = 0.15;
       updateHint();

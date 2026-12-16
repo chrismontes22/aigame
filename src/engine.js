@@ -5,12 +5,13 @@ import { CHARACTERS, NPC_IDS, BANTER_FALLBACK, ENDING_FALLBACK } from './charact
 import { EMOTIONS, ACTIONS, REACTION_SCHEMA, CONTEST_SCHEMA, BANTER_SCHEMA, ENDING_SCHEMA, buildReactionMessages, buildBanterMessages, buildEndingMessages } from './prompts.js';
 import { MINIGAMES, SABOTAGE, OUTCOMES } from '../public/js/minigame-data.js';
 import { cleanLook, describeChange } from '../public/js/look-data.js';
+import { LOST, LOST_IDS } from '../public/js/lost-data.js';
 import { cleanText, cleanName, screenSpeech, cleanSay, rejectSay, clampInt, pick, CARE_NOTICE } from './guardrails.js';
 import { chatJson, moderate, llmMode } from './llm.js';
 
 const EVENT_TYPES = new Set(['say', 'bonk', 'stomp', 'throw_hit', 'gift', 'wave', 'approach', 'water', 'trample', 'topple', 'take_muffin', 'eat', 'toss_pond', 'minigame', 'contest', 'outfit']);
 const has = (obj, key) => typeof key === 'string' && Object.hasOwn(obj, key);
-const ITEMS = new Set(['muffin', 'flower', 'cog', 'can']);
+const ITEMS = new Set(['muffin', 'flower', 'can', ...LOST_IDS]);
 const PLACES = new Set(['bakery', 'garden', 'workshop', 'plaza', 'pond', 'meadow']);
 const PHYSICAL = new Set(['bonk', 'stomp', 'throw_hit']);
 const KIND = new Set(['gift', 'wave', 'water']);
@@ -99,6 +100,8 @@ function normalizeWorld(w) {
     tower: w.tower === 'toppled' ? 'toppled' : 'standing',
     garden: { trampled: clampInt(w.garden?.trampled, 0, 40) },
     cogReturned: !!w.cogReturned,
+    // which lost things are back with their owners (ids only, checked against lost-data.js)
+    returned: [...new Set((Array.isArray(w.returned) ? w.returned : w.cogReturned ? ['cog'] : []).filter((id) => LOST[id]))],
   };
 }
 
@@ -177,7 +180,7 @@ function directTargets(ev) {
     case 'water': return ['mags'];
     case 'topple': return ['quill'];
     case 'take_muffin': return ['biscuit'];
-    case 'toss_pond': return { cog: ['quill'], can: ['mags'], muffin: ['biscuit'] }[ev.item] || [];
+    case 'toss_pond': return LOST[ev.item] ? [LOST[ev.item].owner] : { can: ['mags'], muffin: ['biscuit'] }[ev.item] || [];
     case 'eat': return [];
     default: return ev.target ? [ev.target] : [];
   }
@@ -237,16 +240,21 @@ export function contestBounds(rating, ev) {
 const contestOutcome = (r) => (r >= 7 ? 'win' : r >= 4 ? 'ok' : 'lose');
 
 // 1-10 from the three 1-5 sub-scores: creativity counts most, effort next, a friendly entry earns one
-// bonus point, and a clearly insulting one (rude 4-5) can't score above 2. The player sees kindness = 6 - rude.
+// bonus point, and a clearly insulting one (rude 4-5) can't score above 2. Tuned to be generous: any friendly,
+// full sentence (7+ words) with a real idea (creativity 2+) scores 7 and wins; a fun touch scores 8+; a
+// short plain phrase scores 6; one lazy word scores 3 or 4; off-topic or copied entries stay low. The player sees kindness = 6 - rude.
 // Falls back to the reply's affinity_change if the model left the scores out.
-export function contestRating(d) {
+export function contestRating(d, text = '') {
   const n = (k) => Number(d?.[k]);
   const ok = ['creativity', 'effort', 'rude'].every((k) => Number.isFinite(n(k)) && n(k) >= 1);
   if (!ok) return { rating: clampInt(5 + 2 * (Number(d?.affinity_change) || 0), 1, 10), scores: null };
   const c = clampInt(n('creativity'), 1, 5);
-  const e = clampInt(n('effort'), 1, 5);
+  // a full sentence (7+ words) always counts as real effort, whatever the model thought
+  const words = String(text).trim().split(/\s+/).filter(Boolean).length;
+  const e = Math.max(clampInt(n('effort'), 1, 5), words >= 7 ? 3 : 1);
   const rude = clampInt(n('rude'), 1, 5);
-  let rating = Math.round(1 + (c - 1) * 1.25 + (e - 1) * 0.75 + (rude <= 2 ? 1 : 0));
+  // integer math (tenths) so x.5 always rounds up the same way
+  let rating = Math.round((25 + (c - 1) * 14 + (e - 1) * 8 + (rude <= 2 ? 10 : 0)) / 10);
   if (rude >= 4) rating = Math.min(rating, 2);
   return { rating: clampInt(rating, 1, 10), scores: { creativity: c, effort: e, kindness: 6 - rude } };
 }
@@ -266,11 +274,21 @@ function affinityBounds(req, id) {
   // just walking up, eating, taking a free muffin: the mood shows in their words, the score barely moves
   const neutral = (e) => !isKind(e) && !isMean(e) && e.type !== 'say';
   if (req.events.every(neutral)) b = [-1, 1];
+  // just saying hello never costs anything (grumpy Mags used to dock you a point for walking up)
+  if (req.events.every((e) => e.type === 'approach')) b = [0, 1];
   if (kindToMe && !meanToMe) b = [0, 3];
   else if (meanToMe && !kindToMe) b = [-3, 0];
   else if (meanToOthers && !kindToMe) b = [-2, 1];
   // words alongside an action can nudge it one step either way ("here's a muffin, loser")
   if (req.events.some((e) => e.type === 'say')) b = [Math.max(-3, b[0] - 1), Math.min(3, b[1] + 1)];
+  if (!meanToMe) {
+    // finding and returning something they lost is the biggest kindness in the game
+    if (req.events.some((e) => e.type === 'gift' && e.target === id && LOST[e.item]?.owner === id)) b = [2, 3];
+    // their lost thing turned up, even if it went to the wrong villager first: good news, never a penalty
+    else if (req.events.some((e) => e.type === 'gift' && LOST[e.item]?.owner === id)) b = [Math.max(0, b[0]), Math.max(2, b[1])];
+    // Mags hides it, but help with her garden always counts
+    else if (id === 'mags' && req.events.some((e) => e.type === 'water')) b = [Math.max(1, b[0]), Math.max(2, b[1])];
+  }
   return b;
 }
 
@@ -362,7 +380,7 @@ export async function reactAs(env, cfg, req, id, prior) {
     }
     let rating, scores;
     if (contest) {
-      ({ rating, scores } = contestRating(d));
+      ({ rating, scores } = contestRating(d, contest.text));
       if (!scores) notes.push('output:missing-scores -> rating ' + rating);
       // flagged entries score low no matter what; a one- or two-word entry can't be a winner
       const words = (contest.text || '').split(/\s+/).filter(Boolean).length;
@@ -529,7 +547,7 @@ export function normalizeEnding(body) {
       bonks: n(s.bonks),
       flowers: n(s.flowers),
       towers: n(s.towers),
-      quests: { muffin: !!s.quests?.muffin, garden: !!s.quests?.garden, cog: !!s.quests?.cog },
+      quests: { muffin: !!s.quests?.muffin, garden: !!s.quests?.garden, ...Object.fromEntries(LOST_IDS.map((id) => [id, !!s.quests?.[id]])) },
       wins: Object.fromEntries(NPC_IDS.map((id) => [id, n(s.wins?.[id], 999)])),
     },
   };

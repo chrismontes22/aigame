@@ -1,3 +1,5 @@
+import { LOST } from '../public/js/lost-data.js';
+
 // The character bible. Everything the LLM knows about each villager lives here,
 // plus canned fallback lines used when the model is slow, offline, or its output
 // fails a guardrail. Keep personalities *contrasting* so the three voices never blur.
@@ -16,7 +18,7 @@ export const CHARACTERS = {
     bio: 'Biscuit runs the little bakery stall in Bonk Meadow. She bakes far too many muffins every morning on purpose, so she always has some to give away.',
     personality: "Sunny, earnest and endlessly optimistic. She believes everyone is good deep down. Her feelings get hurt easily and she doesn't hide it, but she forgives quickly when someone says sorry. She hates conflict and tries to make peace.",
     voice: "Bubbly and quick, with lots of exclamation marks. Uses baking and food comparisons. Calls people 'friend' or 'sweet pea'. When she's upset her sentences get short and wobbly.",
-    likes: 'giving away muffins, compliments, waves, sharing, everyone getting along',
+    likes: 'giving away muffins, compliments, waves, sharing, everyone getting along, her lucky wooden spoon',
     dislikes: 'wasted food, people being mean to her friends, arguing',
     // "you" goes in the villager's own prompt; "they" goes in the banter prompt.
     relationships: {
@@ -48,9 +50,9 @@ export const CHARACTERS = {
     looks: 'a big teal bean (the tallest in the meadow) with a wide straw sun hat with a green ribbon and a red scarf',
     looksShort: 'big and teal, in a straw sun hat and red scarf',
     bio: 'Mags spent forty years adventuring (swamp trolls, cursed caves, the works) before retiring to Bonk Meadow to grow flowers. Her prize flowers are her moonpetals.',
-    personality: "Dry, deadpan and hard to impress. She values actions over words and can't stand flattery. Fiercely protective of her garden and her friends. Slow to warm up, but loyal once she does.",
+    personality: "Dry, deadpan and hard to impress. She values actions over words and can't stand flattery. Fiercely protective of her garden and her friends. Slow to warm up, but loyal once she does. Underneath, real help moves her deeply: when someone helps her, her garden or her friends, her words stay dry but her affinity_change is a solid +2 or +3.",
     voice: "Short, clipped sentences. Sarcastic, deadpan humor. Compares things to her old adventures. Calls people 'kid'. Rarely uses exclamation marks.",
-    likes: 'her garden, quiet, honesty, people who help without being asked',
+    likes: 'her garden, quiet, honesty, people who help without being asked, her old adventuring keepsakes (her compass and her spyglass)',
     dislikes: 'flower tramplers, flattery, loud nonsense, bullies',
     relationships: {
       biscuit: { you: "Biscuit is exhausting, but you'd fight a dragon for her.", they: "Finds Biscuit exhausting, but would fight a dragon for her." },
@@ -80,10 +82,10 @@ export const CHARACTERS = {
     home: 'at your workbench on the south side of the meadow, next to your block tower',
     looks: 'a small periwinkle-blue bean with brass goggles over the eyes, a purple tuft of hair and a little antenna with a yellow bulb on top',
     looksShort: 'small and periwinkle-blue, with brass goggles and a little antenna',
-    bio: 'Quill is a young inventor building the Tower of Applied Balance, a stack of blocks he insists is very important science. He lost his favorite brass cog somewhere in the meadow and is too anxious to go look for it.',
+    bio: 'Quill is a young inventor building the Tower of Applied Balance, a stack of blocks he insists is very important science. He is always losing things, like his favorite brass cog, and is too anxious to go looking for them.',
     personality: 'Brilliant, anxious and eager for approval. He overthinks and over-explains everything. Startles easily. Lights up when someone shows interest in his work, and gets flustered and defensive when mocked.',
     voice: "Wordy and nervous. Uses big words and then explains them, quotes made-up statistics ('there's a 73 percent chance...'), and stammers a little when flustered ('I-I mean...'). Says 'technically' a lot.",
-    likes: 'experiments, facts, questions about his work, his tower, his lost brass cog',
+    likes: 'experiments, facts, questions about his work, his tower, his favorite brass cog',
     dislikes: 'chaos, sudden noises, people touching his tower, being laughed at',
     relationships: {
       biscuit: { you: "Biscuit keeps feeding you muffins and you're too polite to say you're full.", they: "Biscuit keeps feeding him muffins and he's too polite to say he's full." },
@@ -109,8 +111,8 @@ export const CHARACTERS = {
 export const ITEM_NAMES = {
   muffin: "one of Biscuit's muffins",
   flower: 'a wildflower picked in the meadow',
-  cog: "Quill's lost brass cog",
   can: "Mags's watering can",
+  ...Object.fromEntries(Object.entries(LOST).map(([id, l]) => [id, l.name])),
 };
 
 // Canned endings used if the LLM is unavailable.
@@ -132,7 +134,7 @@ export const ENDING_FALLBACK = {
       mags: ['Ferry leaves at sundown, kid. Be on it.', 'annoyed'],
       quill: ["Th-there's a 98 percent chance this is for the best. Goodbye.", 'sad'],
     },
-    narration: 'Grey clouds roll over the meadow and the first cold drops begin to fall. Somewhere past the hills, the evening ferry sounds its horn.',
+    narration: 'Gray clouds roll over the meadow and the first cold drops begin to fall. Somewhere past the hills, the evening ferry sounds its horn.',
     epilogue: 'We hope you find kinder days out there. If you ever truly change, the ferry runs both ways.',
   },
 };

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { toon, noOutline, mesh, textTexture } from './toon.js';
 import { buildBase, buildScenery, waterMaterial, SHARED, setFocus, camShy } from './env.js';
+import { buildFerry } from './ferry.js';
 
 export const MEADOW_R = 31;
 export const STATIONS = {
@@ -16,7 +17,10 @@ export const HOMES = {
   quill: new THREE.Vector3(0.3, 0, 12.4),
 };
 export const PLAZA_SPOTS = [0, 1, 2, 3, 4, 5].map((i) => new THREE.Vector3(Math.cos(i * 1.047) * 3.4, 0, Math.sin(i * 1.047) * 3.4));
-export const COG_SPOTS = [[-21, -13], [21, 15], [6, -21], [-24, 4], [17, 20], [-6, 24]];
+export { LOST_SPOTS } from './lost-data.js';
+import { LOST_SPOTS } from './lost-data.js';
+// the ferry dock on the north shore (trees keep clear of it)
+export const DOCK = { x: 0, z: -31.2 };
 export const FLOWER_SPOTS = [[-6, -6], [6, 5], [-4, 7], [9, -14], [-18, 6], [21, 3], [-8, -15], [4, -6], [-20, -8], [12, 9]];
 const GARDEN = { x: 15, z: -4, hw: 3, hd: 2.2 };
 const TOWER_POS = new THREE.Vector3(2.9, 0, 15.6);
@@ -41,7 +45,7 @@ export function createWorld(scene) {
   buildBase(scene, animators);
 
   // ---------- rocks, stumps (trees are planted in env.js) ----------
-  const avoid = [...Object.values(STATIONS), ...COG_SPOTS.map(([x, z]) => ({ x, z, r: 2.5 })), ...FLOWER_SPOTS.map(([x, z]) => ({ x, z, r: 2 }))];
+  const avoid = [...Object.values(STATIONS), ...LOST_SPOTS.map(([x, z]) => ({ x, z, r: 2.5 })), { x: DOCK.x, z: DOCK.z - 1, r: 4.5 }, ...FLOWER_SPOTS.map(([x, z]) => ({ x, z, r: 2 }))];
   function rock(x, z, s) {
     const r = mesh(new THREE.DodecahedronGeometry(s, 1), toon('#b3b2bd'));
     r.scale.y = 0.6;
@@ -154,7 +158,7 @@ export function createWorld(scene) {
     bed.position.set(GARDEN.x, 0.1, GARDEN.z);
     scene.add(bed);
     addBox(GARDEN.x, GARDEN.z, GARDEN.hw, GARDEN.hd, 0.2);
-    // fence on three sides, open to the west (towards the plaza)
+    // fence on three sides, open to the west (toward the plaza)
     const fenceMat = toon('#f5efe0');
     const fence = (x0, z0, x1, z1) => {
       const len = Math.hypot(x1 - x0, z1 - z0);
@@ -397,6 +401,9 @@ export function createWorld(scene) {
   // ---------- cottages, trees, decorations, grass, butterflies (see env.js) ----------
   buildScenery(scene, { addCyl, addBox, colliders, animators, avoid, pond });
 
+  // ---------- the ferry dock on the north shore (see ferry.js) ----------
+  const ferry = buildFerry(scene, animators);
+
   // ---------- physics helpers ----------
   function groundAt(x, z, y, r = 0.35) {
     let g = 0;
@@ -432,7 +439,7 @@ export function createWorld(scene) {
             pos.x = cx + (dx / d) * r;
             pos.z = cz + (dz / d) * r;
           } else {
-            // centre is inside the box: leave by the nearest face
+            // center is inside the box: leave by the nearest face
             const px = c.hw - Math.abs(pos.x - c.x);
             const pz = c.hd - Math.abs(pos.z - c.z);
             if (px < pz) pos.x = c.x + Math.sign(pos.x - c.x || 1) * (c.hw + r);
@@ -455,6 +462,7 @@ export function createWorld(scene) {
 
   return {
     colliders,
+    ferry,
     garden,
     tower,
     pond,
@@ -498,6 +506,59 @@ export function makeCog() {
     tooth.rotation.z = a;
     g.add(tooth);
   }
+  return g;
+}
+
+// Mags's compass: a brass case, a white face, a red needle and a little ring to hang it by
+export function makeCompass() {
+  const g = new THREE.Group();
+  const brass = toon('#d8a743', { emissive: '#4a3505', emissiveIntensity: 0.5 });
+  const kase = mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.09, 18), brass);
+  const face = mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.02, 18), toon('#fff8e6'));
+  face.position.y = 0.05;
+  const needle = mesh(new THREE.BoxGeometry(0.3, 0.02, 0.05), toon('#e0453a'));
+  needle.position.y = 0.07;
+  needle.rotation.y = 0.6;
+  const ring = mesh(new THREE.TorusGeometry(0.06, 0.02, 6, 12), brass);
+  ring.position.set(0, 0, 0.29);
+  ring.rotation.x = Math.PI / 2;
+  g.add(kase, face, needle, ring);
+  g.rotation.x = -0.5;
+  const wrap = new THREE.Group();
+  wrap.add(g);
+  return wrap;
+}
+
+// Mags's spyglass: three brass tubes with a leather grip
+export function makeSpyglass() {
+  const g = new THREE.Group();
+  const brass = toon('#d8a743', { emissive: '#4a3505', emissiveIntensity: 0.5 });
+  const leather = toon('#7a4a2a');
+  const parts = [[0.1, 0.34, -0.12, brass], [0.105, 0.16, -0.14, leather], [0.08, 0.26, 0.15, brass], [0.065, 0.2, 0.36, brass], [0.12, 0.05, -0.3, brass]];
+  for (const [r, len, z, mat] of parts) {
+    const c = mesh(new THREE.CylinderGeometry(r, r, len, 12), mat);
+    c.rotation.x = Math.PI / 2;
+    c.position.z = z;
+    g.add(c);
+  }
+  g.rotation.y = 0.5;
+  return g;
+}
+
+// Biscuit's lucky wooden spoon, with painted hearts
+export function makeSpoon() {
+  const g = new THREE.Group();
+  const wood = toon('#e2b47c');
+  const handle = mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.55, 8), wood);
+  handle.rotation.x = Math.PI / 2;
+  handle.position.z = -0.12;
+  const bowl = mesh(new THREE.SphereGeometry(0.12, 12, 8), wood);
+  bowl.scale.set(1, 0.4, 1.3);
+  bowl.position.z = 0.25;
+  const heart = mesh(new THREE.SphereGeometry(0.035, 8, 6), toon('#ff6fa5'));
+  heart.position.set(0, 0.03, -0.2);
+  g.add(handle, bowl, heart);
+  g.rotation.y = -0.4;
   return g;
 }
 

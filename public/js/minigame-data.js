@@ -68,7 +68,7 @@ export const MINIGAMES = {
     looking: ['Describe a taste, smell or texture', 'Be kind (gentle honesty is fine)', 'A fun comparison scores big'],
     impressed: 'When she loves a review, Biscuit gushes and maybe tears up a little.',
     // hidden calibration points for the judge (score similar entries the same way): [text, creativity, effort]
-    anchors: [['Tastes fine I guess.', 1, 2], ['Sweet and a bit weird, but I liked the crunchy bits.', 2, 3], ['It tastes like a garden party in my mouth: the basil waves hello and the pepper does a tiny tap dance!', 5, 4]],
+    anchors: [['Tastes fine I guess.', 1, 2], ['Sweet and a bit weird, but I liked the crunchy bits.', 3, 3], ['It tastes like a garden party in my mouth: the basil waves hello and the pepper does a tiny tap dance!', 5, 4]],
     criteria: 'Kind AND specific reviews win (mention a taste, a texture, a feeling or a fun comparison). Gentle, honest criticism is fine and appreciated. Funny is great. Lazy one-word answers are meh. Rude or mean reviews score very low.',
   },
 
@@ -78,7 +78,7 @@ export const MINIGAMES = {
     icon: '🌿',
     name: 'Weed Whack',
     type: 'action',
-    blurb: 'Bonk 10 weeds out of her garden in 30 seconds. Careful with the flowers!',
+    blurb: 'Bonk 8 weeds out of her garden in 40 seconds. Missed swings are safe; just don\'t jump on the flowers!',
     mean: 'Stomp her flowers instead (4 squashed ruins it)',
     intro: "Weeds. Again. Bonk 'em before they spread, kid. Touch my moonpetals and we're done.",
     what: 'bonking weeds out of {hostp} flower garden without squashing the flowers',
@@ -117,7 +117,7 @@ export const MINIGAMES = {
     example: 'I once taught a mountain to whistle. It only knows one song, and it hums it every time it snows.',
     looking: ['Go BIG: an impossible, vivid feat', 'Tell it deadpan, with a twist', 'No flattery, no mocking her'],
     impressed: "When a tale impresses her, Mags admits it in her dry way, e.g. \"Huh. Didn't see that coming. Good one, kid.\"",
-    anchors: [['I once ate a whole cake.', 2, 2], ['I once jumped over a really wide river in one go.', 2, 3], ['I once lassoed a tornado, rode it to the moon and traded my boots for a wheel of cheese. Still got the cheese.', 5, 4]],
+    anchors: [['I once ate a whole cake.', 2, 2], ['I once jumped over a really wide river in one go.', 3, 3], ['I once lassoed a tornado, rode it to the moon and traded my boots for a wheel of cheese. Still got the cheese.', 5, 4]],
     criteria: 'Bold, imaginative, confident and funny tall tales win; extra points for a deadpan twist. You grumble out loud, but you score fairly: a one-line boast is a 4 or 5, a tale with a funny, vivid image or a twist is a 7 or 8 (even if you only admit it with a smirk), and one that makes you crack a real smile is a 9 or 10. Mags hates flattery and sucking up, lazy answers, and stories about hurting someone. Mocking her scores very low.',
   },
 

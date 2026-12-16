@@ -1,4 +1,4 @@
-// The wardrobe: pick your colour, hat and accessory. The same picker sits on the start screen.
+// The wardrobe: pick your color, hat and accessory. The same picker sits on the start screen.
 // The villagers' prompts describe exactly this look (look-data.js), and changing it in front of
 // them sends an "outfit" event, so they notice and comment.
 import { COLORS, HATS, EXTRAS, cleanLook } from './look-data.js';
@@ -17,7 +17,7 @@ export function renderPicker(el, onPick) {
       Object.entries(table).map(([id, v]) => '<button type="button" data-k="' + key + '" data-v="' + id + '" class="' + (l[key] === id ? 'on' : '') + '" title="' + (v.name || 'none') + '">' + fmt(id, v) + '</button>').join('') +
       '</div></div>';
     el.innerHTML =
-      row('Colour', 'color', COLORS, (id, v) => '<i style="background:' + v.body + '"></i>') +
+      row('Color', 'color', COLORS, (id, v) => '<i style="background:' + v.body + '"></i>') +
       row('Hat', 'hat', HATS, (id, v) => v.icon) +
       row('Extra', 'extra', EXTRAS, (id, v) => v.icon);
   };

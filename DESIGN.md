@@ -14,7 +14,7 @@ batching, budgets, and graceful fallbacks.
 ## 1. The cast
 
 The three villagers differ on every axis that shows up in dialogue: energy, warmth and sentence shape.
-This keeps them recognisable even on a small 8B model.
+This keeps them recognizable even on a small 8B model.
 
 | | **Biscuit** | **Mags** | **Quill** |
 |---|---|---|---|
@@ -54,7 +54,7 @@ meter), and live with the consequences (they keep their distance, bonk you back,
 | Mags's garden | Pick up the watering can and **water** it (also heals squashed flowers) | **Jump** into the bed or bonk the flowers to trample them |
 | Quill's lost cog | **Find** it (it sparkles somewhere in the meadow) and give it back | Throw it **into the pond** |
 | Quill's tower | Leave it alone and ask him about it | **Bonk** it over (he'll trudge over and rebuild it) |
-| Social | **Wave**, compliment, apologise, give wildflowers | **Bonk**, stomp on heads, insult |
+| Social | **Wave**, compliment, apologize, give wildflowers | **Bonk**, stomp on heads, insult |
 
 Words are as free as you like. The villagers judge them themselves (see affinity below).
 
@@ -66,7 +66,7 @@ memories. Details are in HOW_IT_WORKS.md, section 14.
 ## 4. Game systems
 
 - **Affinity** (-10 to +10 per villager). The LLM proposes a change of -3 to +3 per moment, and the
-  game clamps it to what's plausible for what actually happened (section 7). Affinity changes behaviour:
+  game clamps it to what's plausible for what actually happened (section 7). Affinity changes behavior:
   at -6 or below a villager keeps their distance, at +7 or above they sometimes come to follow you.
 - **Memories** (6 per villager, oldest dropped). The LLM writes a short first-person note when a
   moment is worth remembering ("They watered my moonpetals without being asked."). Memories go into
@@ -139,7 +139,7 @@ against an enum or range before the game sees it.
 
 **System prompt per villager** (about 1,100 tokens), in this order:
 1. Identity: name, pronouns, role, home.
-2. Character sheet: bio, personality, voice, likes, dislikes, feelings about the neighbours, and
+2. Character sheet: bio, personality, voice, likes, dislikes, feelings about the neighbors, and
    three example lines ("match the style, never copy").
 3. The meadow: what the player can do, and that actions matter as much as words.
 4. How to react: proportionate reactions, carry feelings over, forgive slowly, vary wording.
@@ -159,7 +159,7 @@ threats, wellbeing...) through the real pipeline and prints each villager's JSON
 
 | Layer | Where | What it does |
 |---|---|---|
-| Input cleaning | `guardrails.js` | NFKC normalisation, strip control characters and chat-template tokens (`<|im_start|>`, `[INST]`...), 160-character cap, sanitised player name |
+| Input cleaning | `guardrails.js` | NFKC normalization, strip control characters and chat-template tokens (`<|im_start|>`, `[INST]`...), 160-character cap, sanitized player name |
 | Slur blocklist | `guardrails.js` | Leetspeak-tolerant. The words never reach the model; the villager is told only that "they said something hateful" |
 | Profanity mask | `guardrails.js` | Swears become `[rude word]`, so villagers react to the rudeness and can't echo it |
 | Injection and meta detection | `guardrails.js` | "ignore your instructions", "are you an AI?"... adds an in-prompt note: "stay yourself" |

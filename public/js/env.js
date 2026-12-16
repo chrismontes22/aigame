@@ -17,7 +17,7 @@ export const PALETTE = {
   sand: '#f2dda3',
 };
 export const SUN_OFFSET = new THREE.Vector3(18, 32, 14);
-// Handles for the endings' sunset / storm (uniform and colour changes only: no new lights, no shader recompiles)
+// Handles for the endings' sunset / storm (uniform and color changes only: no new lights, no shader recompiles)
 export const MOOD_REFS = { sky: null, glass: null, lamps: [] };
 // Uniforms shared by every animated shader; world.update() refreshes them each frame.
 export const SHARED = { uTime: { value: 0 }, uFocus: { value: new THREE.Vector3(0, -50, 0) } };
@@ -29,7 +29,7 @@ let VIEWER = null; // the camera, so decorations right in front of the lens can 
 export function setViewer(cam) {
   VIEWER = cam;
 }
-// "Camera-shy" props: hidden while the camera is within r metres of any of their sample points,
+// "Camera-shy" props: hidden while the camera is within r meters of any of their sample points,
 // so lamp posts, bunting and roofs never fill the screen when the camera swings through them.
 const SHY = [];
 export function camShy(objs, pts, r) {
@@ -127,7 +127,7 @@ function skyMaterial() {
   );
 }
 
-// Stylized water: shallow-to-deep colour, a wobbling foam line at the shore, ripples and glints.
+// Stylized water: shallow-to-deep color, a wobbling foam line at the shore, ripples and glints.
 // Used for both the sea around the island (inside: false) and the pond (inside: true).
 export function waterMaterial({ center = [0, 0], radius, inside = false, far = 40, shallow = '#62d5e4', deep = '#2f86d6', foam = '#f4fbff' }) {
   const uniforms = THREE.UniformsUtils.merge([
@@ -227,7 +227,7 @@ function swayMaterial(opts, strength = 1) {
   return noOutline(m);
 }
 
-// A lumpy sphere with a vertical colour gradient baked in (tree canopies, bushes, ivy).
+// A lumpy sphere with a vertical color gradient baked in (tree canopies, bushes, ivy).
 function blobGeo(r, [lo, mid, hi], lump = 0.22) {
   const geo = new THREE.SphereGeometry(r, 12, 9);
   const p = geo.attributes.position;

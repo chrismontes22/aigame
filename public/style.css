@@ -284,3 +284,7 @@ body.cine #cine-top, body.cine #cine-bot { transform: none; }
 #ending-flash { position: fixed; inset: 0; background: #eef3ff; opacity: 0; pointer-events: none; z-index: 29; }
 #ending-flash.go { animation: cine-flash 1.2s ease-out; }
 @keyframes cine-flash { 0% { opacity: 0; } 5% { opacity: 0.9; } 12% { opacity: 0.1; } 18% { opacity: 0.65; } 100% { opacity: 0; } }
+
+/* lost & found row in the quest list: icons light up as things are returned */
+#quests li.lost span { opacity: 0.35; filter: grayscale(1); margin: 0 1px; }
+#quests li.lost span.got { opacity: 1; filter: none; }

@@ -282,7 +282,7 @@ export class Minigames {
   }
   land(pos) {
     const m = this.live();
-    m?.G.land?.call(this, m, pos);
+    return !!m?.G.land?.call(this, m, pos);
   }
   trample(n) {
     const m = this.live();
@@ -327,7 +327,7 @@ export class Minigames {
       '<div class="mg-c-meta"><button type="button" class="mg-c-ex">💡 Show an example</button><span class="mg-c-count">0 / 180</span></div>' +
       '<div class="mg-c-ex-text" hidden>“' + esc(def.example) + '”</div>' +
       '<div class="mg-c-btns"><button type="submit">Submit (Enter)</button><button type="button" class="ghost">Never mind (Esc)</button></div></form>' +
-      '<div class="mg-c-rules">' + host + ' judges it live (LLM) on 🎨 <b>creativity</b> (counts most), ✍️ <b>detail</b> and 💛 <b>kindness</b>. <b>7 or more out of 10 wins.</b></div>' +
+      '<div class="mg-c-rules">' + host + ' judges it live (LLM) on 🎨 <b>creativity</b> (counts most), ✍️ <b>detail</b> and 💛 <b>kindness</b>. <b>7 or more out of 10 wins</b>: one full, on-topic sentence with a fun touch usually does it.</div>' +
       '<div class="mg-c-tip">😈 ' + esc(def.mean) + '</div>';
     this.contestEl.hidden = false;
     this.game.typing = true;
@@ -633,28 +633,30 @@ const GAMES = {
   // 🌿 Weeds pop up between Mags's flowers. Bonk them before they spread; squash 4 flowers and it's over.
   weed_whack: {
     start(m) {
-      Object.assign(m, { goal: 10, timeLeft: 30, weeds: [], next: 0.5, squashed: 0 });
+      // tuned to be forgiving: fewer weeds to pull, more time, weeds stay up longer, a wide swing,
+      // and missed swings never hurt the flowers (only jumping into them does)
+      Object.assign(m, { goal: 8, timeLeft: 40, weeds: [], next: 0.4, squashed: 0, gentle: true });
       m.hostSpot = v3(10.3, 0, -4.2);
       m.center = v3(15, 0, -4);
       const flowers = this.game.world.garden.flowers.map((f) => f.g.position);
       m.cands = [];
       for (const x of [12.8, 13.55, 14.3, 15.05, 15.8, 16.55, 17.3])
         for (const z of [-5.6, -4.8, -4.0, -3.2, -2.4]) if (flowers.every((p) => Math.hypot(p.x - x, p.z - z) > 0.5)) m.cands.push(v3(x, 0.2, z));
-      m.help = '<b>F</b> bonk the weeds (or land on them) · mind the flowers';
+      m.help = '<b>F</b> bonk the weeds (or jump on them) · don\'t jump on the flowers';
     },
     status(m) {
       return '🌿 ' + m.score + '/' + m.goal + ' weeds' + (m.squashed ? ' · 🌷 ' + m.squashed + '/4 squashed' : '');
     },
     update(m, dt) {
-      if ((m.next -= dt) <= 0 && m.weeds.length < 4) {
-        m.next = rand(0.6, 1.2);
+      if ((m.next -= dt) <= 0 && m.weeds.length < 5) {
+        m.next = rand(0.5, 0.9);
         const free = m.cands.filter((c) => m.weeds.every((w) => xz(w.pos, c) > 0.6) && xz(c, this.game.player.pos) > 0.7);
         if (free.length) {
           const pos = pick(free).clone();
           const obj = this.add(makeWeed());
           obj.position.copy(pos);
           obj.scale.setScalar(0.01);
-          m.weeds.push({ pos, obj, t: 0, life: rand(3.2, 4.2) });
+          m.weeds.push({ pos, obj, t: 0, life: rand(6, 7.5) });
         }
       }
       for (const w of [...m.weeds]) {
@@ -673,9 +675,9 @@ const GAMES = {
     swing(m, front) {
       const P = this.game.player;
       let best = null;
-      let bd = 1.05;
+      let bd = 1.6;
       for (const w of m.weeds) {
-        const d = Math.min(xz(w.pos, front), xz(w.pos, P.pos) + 0.25);
+        const d = Math.min(xz(w.pos, front), xz(w.pos, P.pos) + 0.1);
         if (d < bd) {
           bd = d;
           best = w;
@@ -686,7 +688,9 @@ const GAMES = {
       return true;
     },
     land(m, pos) {
-      for (const w of [...m.weeds]) if (xz(w.pos, pos) < 0.8) pullWeed.call(this, m, w);
+      let n = 0;
+      for (const w of [...m.weeds]) if (xz(w.pos, pos) < 1.1) pullWeed.call(this, m, w), n++;
+      return n > 0; // landing on a weed never squashes the flowers next to it
     },
     trample(m, n) {
       m.squashed += n;

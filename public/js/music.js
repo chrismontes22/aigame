@@ -10,14 +10,28 @@
 // with sparser drums. Those relationship scores come from the LLM's affinity_change values, so the
 // soundtrack is one more thing the language model quietly steers.
 //
-// It also follows the SCENE (music.setScene): 'normal', a faster 'minigame' groove, the 'finale' of the
-// good ending (four-on-the-floor, bells, cymbal swells) and the 'farewell' of the bad one (slow, no drums,
-// a lonely music box). Scene changes land on the next bar, so the music never stops or stutters.
+// It also follows the SCENE (music.setScene). Each villager's minigames have their own theme:
+//   'bake'  Biscuit: a bouncy oom-pah polka with an accordion lead and woodblocks
+//   'quest' Mags: a galloping frontier-adventure tune with twangy guitar, whistled melody and anvil hits
+//   'chip'  Quill: an 8-bit chiptune with square-wave arpeggios, blippy bass and noise hats
+//   'think' the typed contests: a gentle pondering tune with pizzicato, celesta and a ticking clock
+// In the last 10 seconds of a timed minigame (music.setHurry) the band speeds up and a ticking, rising
+// layer joins. The endings get 'finale' (four-on-the-floor, bells, cymbal swells) and 'farewell' (slow,
+// no drums, a lonely music box). Scene changes land on the next bar, so the music never stops or stutters.
 // It starts on the very first click or key press (browsers block sound before that) and never stops:
 // only the 🔊 button silences it.
 import { audioCtx, musicOut, onSpeech } from './audio.js';
 
-const SCENES = { normal: { bpm: 92 }, minigame: { bpm: 112 }, finale: { bpm: 100 }, farewell: { bpm: 66 } };
+const SCENES = {
+  normal: { bpm: 92 },
+  bake: { bpm: 126, prog: 'bake' },
+  quest: { bpm: 118, prog: 'quest' },
+  chip: { bpm: 132, prog: 'chip' },
+  think: { bpm: 84, prog: 'think' },
+  finale: { bpm: 100, prog: 'finale' },
+  farewell: { bpm: 66, prog: 'gloomy' },
+};
+const GAME_SCENES = new Set(['bake', 'quest', 'chip']);
 let STEP = 60 / SCENES.normal.bpm / 2; // one eighth note (changes with the scene)
 const LEVEL = 0.5; // music bus level when playing (the sfx bus is 0.35, see audio.js)
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -31,6 +45,11 @@ const CHORDS = {
   Bbmaj7: { root: 46, tones: [57, 60, 62, 65] },
   Am7: { root: 45, tones: [55, 60, 64, 67] },
   A7: { root: 45, tones: [55, 61, 64, 67] },
+  // plain triads for the polka
+  F: { root: 41, tones: [57, 60, 65, 69] },
+  Bb: { root: 46, tones: [58, 62, 65, 70] },
+  C: { root: 48, tones: [55, 60, 64, 67] },
+  Gm: { root: 43, tones: [58, 62, 67, 70] },
 };
 const PROGS = {
   warm: [
@@ -43,6 +62,26 @@ const PROGS = {
     ['Dm7', 'Bbmaj7', 'Gm7', 'A7'],
     ['Dm7', 'Gm7', 'Dm7', 'A7'],
     ['Bbmaj7', 'Gm7', 'Dm7', 'A7'],
+  ],
+  bake: [
+    ['F', 'C', 'C', 'F'],
+    ['F', 'Bb', 'C', 'F'],
+    ['Bb', 'F', 'C', 'F'],
+    ['F', 'Gm', 'C', 'F'],
+  ],
+  quest: [
+    ['Dm7', 'Dm7', 'Bbmaj7', 'A7'],
+    ['Dm7', 'Gm7', 'A7', 'Dm7'],
+    ['Gm7', 'Dm7', 'Bbmaj7', 'A7'],
+  ],
+  chip: [
+    ['Dm7', 'Bbmaj7', 'C7', 'Fmaj7'],
+    ['Fmaj7', 'C7', 'Dm7', 'Bbmaj7'],
+    ['Bbmaj7', 'C7', 'Am7', 'Dm7'],
+  ],
+  think: [
+    ['Fmaj7', 'Dm7', 'Gm7', 'C7'],
+    ['Bbmaj7', 'Am7', 'Gm7', 'C7'],
   ],
   finale: [
     ['Bbmaj7', 'C7', 'Am7', 'Dm7'],
@@ -89,6 +128,8 @@ let moodName = 'warm';
 let scene = 'normal';
 let wantScene = 'normal';
 let songStart = 0; // the step the current song started on
+let hurry = false; // the last seconds of a timed minigame
+let hurryOn = false; // hurry as applied (on a bar line)
 let rngState = 12345;
 const rng = () => (rngState = (rngState * 16807) % 2147483647) / 2147483647;
 const pick = (a) => a[Math.floor(rng() * a.length)];
@@ -174,7 +215,7 @@ function newSong(name) {
   const progs = PROGS[name];
   const A = pick(progs);
   const B = pick(progs.filter((p) => p !== A));
-  const sparse = name === 'gloomy' || scene === 'farewell';
+  const sparse = name === 'gloomy' || scene === 'farewell' || scene === 'think';
   const melA = composePhrase(A, sparse);
   const melB = composePhrase(B, sparse);
   // the second A ends on the home chord's root for a satisfying cadence
@@ -335,6 +376,133 @@ function woodblock(t, v) {
   g.connect(wet);
 }
 
+// ---------- minigame instruments ----------
+// a note that holds, then releases (for leads that sing rather than pluck)
+function holdGain(t, attack, peak, hold, release) {
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(peak, t + attack);
+  g.gain.setValueAtTime(peak, t + Math.max(attack, hold));
+  g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(attack, hold) + release);
+  return g;
+}
+function vibrato(o, t, rate, cents, delay = 0) {
+  const lfo = ctx.createOscillator();
+  lfo.frequency.value = rate;
+  const depth = ctx.createGain();
+  depth.gain.setValueAtTime(0, t);
+  depth.gain.linearRampToValueAtTime(cents, t + delay + 0.12);
+  lfo.connect(depth).connect(o.detune);
+  lfo.start(t);
+  lfo.stop(t + 3);
+}
+// Biscuit: a little accordion (two reedy detuned saws an octave apart, wobbling gently)
+function accordion(t, midi, dur) {
+  const f = ctx.createBiquadFilter();
+  f.type = 'lowpass';
+  f.frequency.value = 2300;
+  const g = holdGain(t, 0.025, 0.045, dur * 0.85, 0.12);
+  f.connect(g);
+  g.connect(dry);
+  g.connect(wet);
+  for (const [mult, det] of [[1, -9], [1, 9], [0.5, 0]]) {
+    const o = osc(mult === 1 ? 'sawtooth' : 'square', mtof(midi) * mult, t, t + dur + 0.3);
+    o.detune.value = det;
+    vibrato(o, t, 5.5, 7);
+    o.connect(f);
+  }
+}
+// Mags: a twangy plucked guitar (a bright saw whose filter snaps shut)
+function twang(t, midi, dur, v = 1) {
+  const f = ctx.createBiquadFilter();
+  f.type = 'lowpass';
+  f.Q.value = 6;
+  f.frequency.setValueAtTime(3200, t);
+  f.frequency.exponentialRampToValueAtTime(420, t + 0.22);
+  const g = envGain(t, 0.003, 0.11 * v, Math.min(0.9, dur + 0.15));
+  osc('sawtooth', mtof(midi), t, t + dur + 0.3).connect(f).connect(g);
+  g.connect(dry);
+  g.connect(wet);
+}
+// Mags: a whistled melody (a pure tone that scoops up into the note, with a slow vibrato)
+function whistle(t, midi, dur) {
+  const o = osc('sine', mtof(midi + 12), t, t + dur + 0.3);
+  o.detune.setValueAtTime(-60, t);
+  o.detune.linearRampToValueAtTime(0, t + 0.06);
+  vibrato(o, t, 5, 14, 0.15);
+  const g = holdGain(t, 0.04, 0.075, dur * 0.8, 0.12);
+  o.connect(g);
+  g.connect(dry);
+  g.connect(wet);
+}
+// Mags: a little anvil "tink" on the backbeat
+function anvil(t, v = 1) {
+  for (const [freq, peak, dec] of [[2093, 0.035, 0.5], [3280, 0.02, 0.25], [5100, 0.012, 0.12]]) {
+    const g = envGain(t, 0.001, peak * v, dec);
+    osc('sine', freq, t, t + dec + 0.05).connect(g);
+    g.connect(dry);
+    g.connect(wet);
+  }
+}
+// Quill: chiptune voices (square lead, quick arpeggio blips, a triangle bass that jumps octaves)
+function chip(t, midi, dur, peak = 0.03) {
+  const g = holdGain(t, 0.004, peak, Math.max(0.03, dur * 0.7), 0.04);
+  const o = osc('square', mtof(midi), t, t + dur + 0.1);
+  if (dur > 0.25) vibrato(o, t, 6, 10, 0.12);
+  o.connect(g).connect(dry);
+}
+function chipBass(t, midi, dur) {
+  const g = holdGain(t, 0.003, 0.2, dur * 0.75, 0.03);
+  osc('triangle', mtof(midi), t, t + dur + 0.08).connect(g).connect(dry);
+}
+function chipNoise(t, v, len = 0.03) {
+  const s = ctx.createBufferSource();
+  s.buffer = noise;
+  const f = ctx.createBiquadFilter();
+  f.type = 'highpass';
+  f.frequency.value = 5000;
+  s.connect(f).connect(envGain(t, 0.001, 0.05 * v, len)).connect(dry);
+  s.start(t, Math.random() * 0.5, len + 0.05);
+}
+// contests: plucked strings and a ticking clock
+function pizz(t, midi, v = 1) {
+  const g = envGain(t, 0.003, 0.09 * v, 0.28);
+  osc('triangle', mtof(midi), t, t + 0.35).connect(g);
+  const g2 = envGain(t, 0.002, 0.03 * v, 0.08);
+  osc('sine', mtof(midi) * 3, t, t + 0.12).connect(g2);
+  for (const node of [g, g2]) {
+    node.connect(dry);
+    node.connect(wet);
+  }
+}
+function clockTick(t, hi) {
+  const o = osc('sine', hi ? 2600 : 1900, t, t + 0.04);
+  const g = envGain(t, 0.001, 0.03, 0.02);
+  o.connect(g).connect(dry);
+}
+// hurry: a noise swell that rises over two bars, and an alarm-ish blip
+function riser(t, dur) {
+  const s = ctx.createBufferSource();
+  s.buffer = noise;
+  s.loop = true;
+  const f = ctx.createBiquadFilter();
+  f.type = 'bandpass';
+  f.Q.value = 3;
+  f.frequency.setValueAtTime(500, t);
+  f.frequency.exponentialRampToValueAtTime(7000, t + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.05, t + dur * 0.95);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.05);
+  s.connect(f).connect(g).connect(dry);
+  s.start(t);
+  s.stop(t + dur + 0.1);
+}
+function blip(t) {
+  const g = envGain(t, 0.002, 0.025, 0.06);
+  osc('square', 1760, t, t + 0.08).connect(g).connect(dry);
+}
+
 // ---------- sequencer ----------
 function moodSong() {
   return mood < -0.5 ? 'gloomy' : 'warm';
@@ -343,16 +511,20 @@ function scheduleStep(s, t) {
   // a scene change waits for the next bar line, then starts a fresh song in the new style
   if (wantScene !== scene && (s - songStart) % 8 === 0) {
     scene = wantScene;
-    STEP = 60 / SCENES[scene].bpm / 2;
     songStart = s;
-    song = newSong(scene === 'finale' ? 'finale' : scene === 'farewell' ? 'gloomy' : moodSong());
-    if (scene === 'finale') crash(t, 1.2);
+    song = newSong(SCENES[scene].prog || moodSong());
+    if (scene === 'finale' || GAME_SCENES.has(scene)) crash(t, scene === 'finale' ? 1.2 : 0.7);
+  }
+  // the tempo follows the scene, and picks up in the last seconds of a timed minigame
+  if ((s - songStart) % 8 === 0) {
+    hurryOn = hurry && GAME_SCENES.has(scene);
+    STEP = 60 / (SCENES[scene].bpm * (hurryOn ? 1.14 : 1)) / 2;
   }
   const pos = (s - songStart) % 128; // 16 bars of 8 eighths
   const bar = Math.floor(pos / 8);
   const st = pos % 8;
-  if (pos === 0 || !song) song = newSong(scene === 'finale' ? 'finale' : scene === 'farewell' ? 'gloomy' : moodName);
-  if (st === 0 && bar % 4 === 0 && (scene === 'normal' || scene === 'minigame')) {
+  if (pos === 0 || !song) song = newSong(SCENES[scene].prog || moodName);
+  if (st === 0 && bar % 4 === 0 && scene === 'normal') {
     // phrase boundary: switch songs if the meadow's mood changed
     const want = moodName === 'warm' ? (mood < -0.5 ? 'gloomy' : 'warm') : mood > -0.15 ? 'warm' : 'gloomy';
     if (want !== moodName) song = newSong(want);
@@ -363,6 +535,63 @@ function scheduleStep(s, t) {
   const nextChord = CHORDS[phrase.prog[(ci + 1) % 4]];
   const tt = t + (st % 2 ? STEP * 0.16 : 0); // gentle swing
   const local = ci * 8 + st;
+
+  if (hurryOn) {
+    // the clock is running out: ticking blips on every beat, double-time hats and a two-bar riser
+    if (st % 2 === 0) blip(t);
+    shaker(t + STEP / 2, 0.8);
+    if (st === 0 && bar % 2 === 0) riser(t, STEP * 16);
+  }
+
+  if (scene === 'bake') {
+    // Biscuit: oom-pah polka. Bass on the beats (root, then fifth), chord "pahs" on the offbeats,
+    // woodblock and shaker, and the melody on a little accordion.
+    if (st % 4 === 0) kick(t, st === 0 ? 0.9 : 0.6);
+    if (st === 0) bass(t, chord.root, STEP * 1.6);
+    if (st === 4) bass(t, chord.root + 7 > 52 ? chord.root - 5 : chord.root + 7, STEP * 1.6);
+    if (st % 4 === 2) keys(t, chord.tones, STEP * 0.7, 0.9);
+    if (st % 2 === 1) woodblock(t, 0.5);
+    shaker(t, st % 2 ? 0.8 : 0.4);
+    if (st === 6 && ci === 3) clap(t, 0.8);
+    for (const n of phrase.mel) if (n.step === local) accordion(t, n.midi, n.len * STEP);
+    // a quick pickup run into each new phrase
+    if (ci === 3 && st >= 5) marimba(t, chord.tones[st - 5] + 12, STEP * 0.8);
+    return;
+  }
+  if (scene === 'quest') {
+    // Mags: a galloping frontier adventure. Gallop rhythm on the drums and a twangy guitar,
+    // anvil tinks on the backbeat and a whistled melody.
+    if (st === 0 || st === 4) kick(tt, st === 0 ? 1 : 0.75);
+    if ([0, 3, 4, 7].includes(st)) twang(tt, st % 4 === 0 ? chord.root + 12 : chord.root + 19, STEP * 0.9, st % 4 === 0 ? 1 : 0.7);
+    if (st === 2 || st === 6) anvil(tt, st === 6 ? 1 : 0.7);
+    if ([0, 2, 3, 4, 6, 7].includes(st)) shaker(tt, st % 2 ? 0.9 : 0.5);
+    if (st === 0) bass(tt, chord.root, STEP * 3.5);
+    if (st === 4) bass(tt, chord.root + 7, STEP * 3.5);
+    if (st === 0) pad(t, chord.tones, STEP * 8);
+    for (const n of phrase.mel) if (n.step === local) whistle(tt, n.midi, n.len * STEP);
+    return;
+  }
+  if (scene === 'chip') {
+    // Quill: 8-bit. Blippy octave bass, a fast arpeggio of the chord, noise hats, a square-wave lead.
+    if (st === 0 || st === 4) kick(t, 0.8);
+    if (st === 2 || st === 6) chipNoise(t, 1.2, 0.09);
+    chipNoise(t, st % 2 ? 0.7 : 0.4);
+    chipBass(t, chord.root + (st % 2 ? 24 : 12), STEP * 0.9);
+    const arp = chord.tones.map((m) => m + 12);
+    chip(t, arp[st % 4], STEP * 0.45, 0.014);
+    chip(t + STEP / 2, arp[(st + 2) % 4], STEP * 0.4, 0.01);
+    for (const n of phrase.mel) if (n.step === local) chip(t, n.midi, n.len * STEP, 0.03);
+    return;
+  }
+  if (scene === 'think') {
+    // contests: a pondering tune. A ticking clock, walking pizzicato bass, soft chords and celesta.
+    clockTick(t, st % 2 === 0);
+    if (st % 2 === 0) pizz(t, chord.root + 12 + [0, 7, 12, 7][st / 2], 0.9);
+    if (st === 0) pad(t, chord.tones, STEP * 8);
+    if (st === 3 || st === 7) keys(t, chord.tones, STEP, 0.5);
+    for (const n of phrase.mel) if (n.step === local) bell(t, n.midi + 12, 0.55);
+    return;
+  }
 
   if (scene === 'farewell') {
     // the bad ending: no drums, long bass notes, a pad and a lonely music box
@@ -388,19 +617,15 @@ function scheduleStep(s, t) {
   }
 
   const gloomy = moodName === 'gloomy';
-  const busy = scene === 'minigame'; // a faster, punchier groove while a minigame runs
   // drums
   if (st === 0) kick(tt, 1);
-  if (st === 4 && (!gloomy || busy)) kick(tt, 0.7);
-  if (busy && st === 6 && rng() < 0.5) kick(tt, 0.5);
-  if (st === 2 || st === 6) (busy ? clap : woodblock)(tt, gloomy ? 0.6 : 1);
-  if (!gloomy || busy) shaker(tt, st % 2 ? 1 : 0.55);
-  if (busy) shaker(tt + STEP / 2, 0.45);
+  if (st === 4 && !gloomy) kick(tt, 0.7);
+  if (st === 2 || st === 6) woodblock(tt, gloomy ? 0.6 : 1);
+  if (!gloomy) shaker(tt, st % 2 ? 1 : 0.55);
   // bass: root, fifth, chromatic approach into the next chord
   if (st === 0) bass(tt, chord.root, STEP * 2.6);
-  if (busy && st === 2) bass(tt, chord.root + 12, STEP * 0.9);
   if (st === 4) bass(tt, chord.root + 7, STEP * 1.6);
-  if (st === 6 && (!gloomy || busy)) bass(tt, rng() < 0.5 ? nextChord.root - 1 : chord.root + 12, STEP * 1.2);
+  if (st === 6 && !gloomy) bass(tt, rng() < 0.5 ? nextChord.root - 1 : chord.root + 12, STEP * 1.2);
   // chords
   if (st === 0) pad(t, chord.tones, STEP * 8);
   if (st === 0) keys(tt, chord.tones, STEP * 3, 1);
@@ -456,9 +681,16 @@ export const music = {
   wake() {
     if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
   },
-  // 'normal' | 'minigame' | 'finale' | 'farewell' (takes effect on the next bar)
+  // 'normal' | 'bake' | 'quest' | 'chip' | 'think' | 'finale' | 'farewell' (takes effect on the next bar)
   setScene(name) {
     if (SCENES[name]) wantScene = name;
+  },
+  // the last seconds of a timed minigame: faster, with a ticking, rising layer
+  setHurry(on) {
+    hurry = !!on;
+  },
+  get hurry() {
+    return hurryOn;
   },
   get scene() {
     return scene;

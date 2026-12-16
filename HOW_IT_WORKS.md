@@ -55,12 +55,14 @@ answers, with most of the detail on **the prompting logic**. File references are
 | `public/js/world.js` | Gameplay places and physics: bakery stall, garden, tower, pond, colliders |
 | `public/js/env.js` | The look: sky, water shader, painted ground, wind-blown grass, trees, cottages, butterflies |
 | `public/js/music.js` | Generative soundtrack that follows the villagers' mood and the scene; always on (section 13) |
-| `public/js/look-data.js` | Player colours, hats and accessories, and how they're described in words. **Shared by the game and the Worker** (section 15) |
+| `public/js/look-data.js` | Player colors, hats and accessories, and how they're described in words. **Shared by the game and the Worker** (section 15) |
 | `public/js/wardrobe.js` | The look picker on the start screen and the in-game 👕 wardrobe (**C**) (section 15) |
 | `public/js/minigame-data.js` | The 9 minigames' names, rules, wording and sabotage text. **Shared by the game and the Worker** (section 14) |
 | `public/js/minigames.js` | The G menu, the 6 action games in 3D, the 3 LLM-judged contests, HUD and banners (section 14) |
-| `public/js/endings.js` | Ending triggers, the plaza cutscene, lanterns, the ending card (section 14) |
-| `public/js/items.js`, `player.js`, `fx.js`, `audio.js`, `toon.js` | Props, player physics, particles, sound effects, cel shading |
+| `public/js/endings.js` | Ending triggers, the ending film (camera shots, sky, rain, lanterns, the ferry departure), the ending card (section 14) |
+| `public/js/lost-data.js` | The lost things (Quill's cog, Mags's compass and spyglass, Biscuit's spoon), who owns them and how they're described. **Shared by the game and the Worker** (section 16) |
+| `public/js/ferry.js` | The dock and the little ferry on the north shore, which carries you away in the bad ending |
+| `public/js/items.js`, `player.js`, `fx.js`, `audio.js`, `toon.js` | Props and lost things, player physics, particles, sound effects, cel shading |
 
 ---
 
@@ -82,7 +84,7 @@ Everything the LLM reacts to starts as an **event**. Movement never calls the LL
 | `topple` | A bonk or thrown item hits Quill's tower | Quill | mean |
 | `take_muffin` | **E** at Biscuit's basket (event max once per 25 s) | Biscuit | neutral |
 | `eat` | **Q** with a muffin | nobody | neutral |
-| `toss_pond` | A muffin, the cog or the can lands in the pond | the item's owner | mean |
+| `toss_pond` | A muffin, a lost thing or the can lands in the pond | the item's owner | mean |
 | `minigame` | An action minigame ends: `outcome` is win / lose / quit / sabotage (+ `how`), with `score` and `goal` | The host | win = kind, sabotage = mean |
 | `contest` | You submit an entry in Taste Test, Tall Tale or Invention Pitch (≤180 chars) | The host, who judges it | rated 1–10 by the LLM |
 | `outfit` | You close the wardrobe (**C**) after changing your look, with a villager in sight (max once per 12 s) | Whoever can see you | neutral |
@@ -118,7 +120,7 @@ couldn't know. The **host of a minigame always hears its result**, wherever they
     "quill":   { "dist": 24,  "affinity": 0, "place": "workshop", "heard": false, "memories": [] }
   },
   "transcript": [ { "who": "mags", "text": "Hm. The can's by the fence. Don't drown them, kid." } ],  // last 10 lines
-  "world": { "tower": "standing", "garden": { "trampled": 0 }, "cogReturned": false }
+  "world": { "tower": "standing", "garden": { "trampled": 0 }, "returned": ["cog"] }
 }
 ```
 
@@ -246,7 +248,7 @@ Lines in your voice (match the style, never copy them):
 - "Hm. Muffin. Fine. Thank you."
 
 THE MEADOW
-A visitor (the player) is exploring. They can walk, jump, talk, wave, pick things up, give gifts, water Mags's garden, find Quill's lost cog, and bonk things with a squeaky foam mallet. They can be kind or mean, and you react to BOTH what they do and what they say.
+A visitor (the player) is exploring. They can walk, jump, talk, wave, pick things up, give gifts, water Mags's garden, find lost things and give them back to their owners, and bonk things with a squeaky foam mallet. They can be kind or mean, and you react to BOTH what they do and what they say.
 
 HOW YOU REACT
 - Respond to what just happened, in your own voice. Actions count as much as words.
@@ -281,7 +283,7 @@ Built fresh each call by `buildReactionMessages(req, me, prior)`. About 300 toke
 | Block | Contents | Notes |
 |---|---|---|
 | RIGHT NOW | Where *you* are, who else can hear, the world state, your feelings as a label **and** a number, your memories of the player | Grounds the reply in game state. Wording is from the villager's perspective: Mags hears "**your** garden", everyone else hears "Mags's garden" |
-| WHAT YOU CAN SEE | The player's colour and outfit, what they're holding, whether they're wet or wearing the spring boots, how far away they are, whether they're looking at you, what they're doing, and where the other villagers are | Section 15. Only enums travel from the client; the words come from `look-data.js` |
+| WHAT YOU CAN SEE | The player's color and outfit, what they're holding, whether they're wet or wearing the spring boots, how far away they are, whether they're looking at you, what they're doing, and where the other villagers are | Section 15. Only enums travel from the client; the words come from `look-data.js` |
 | RECENT CONVERSATION | The last 10 spoken lines, player lines wrapped in `<<< >>>` | Continuity, and it stops repetition |
 | WHAT JUST HAPPENED | Each event, described **from this villager's point of view** (table below), plus any notes from screening | The actual stimulus |
 | JUST NOW, OTHER VILLAGERS REACTED | Only for the 2nd/3rd responder: what earlier villagers said, with their emotion | Lets villagers back each other up or disagree |
@@ -296,7 +298,8 @@ Built fresh each call by `buildReactionMessages(req, me, prior)`. About 300 toke
 |---|---|---|
 | bonk ×2 | Sam bonked **YOU** on the head with their squeaky foam mallet (2 times in a row). | Sam bonked **Mags** on the head… |
 | stomp | Sam jumped on **YOUR** head and bounced off it like a trampoline. | …on **Mags's** head… |
-| gift (cog → Quill) | Sam found Quill's lost brass cog and gave it back to **YOU**! | …gave it back to **Quill**! |
+| gift (compass → Mags) | Sam found Mags's old adventuring compass (…) and gave it back to **YOU**! You had missed it terribly. | …gave it back to **Mags**! |
+| gift (spoon → Quill, by mistake) | Sam found Biscuit's lucky wooden spoon and handed it to **YOU** by mistake (it belongs to Biscuit). | To Biscuit: Sam found **YOUR** lost lucky wooden spoon! … it is found at last |
 | trample ×4 | Sam jumped into **YOUR** flower garden and squashed 4 flowers. | …into **Mags's** flower garden… |
 | say | Sam said to **YOU**: `<<<…>>>` | Sam said to **Mags**: `<<<…>>>` (or "said:" when spoken to everyone) |
 
@@ -309,7 +312,8 @@ wellbeing note, or the hidden-words replacement (section 4.2).
 RIGHT NOW
 - You are in your flower garden. Sam is about 2 meters away.
 - Also close enough to hear: Biscuit.
-- Quill's tower is standing tall. Your garden is thriving. Quill's brass cog is still lost somewhere in the meadow.
+- Quill's tower is standing tall. Your garden is thriving.
+- Quill's brass cog is still lost somewhere in the meadow. Your old adventuring compass is still lost somewhere in the meadow. Your trusty spyglass is still lost somewhere in the meadow. Biscuit's lucky wooden spoon is still lost somewhere in the meadow.
 - Your feelings about Sam: you feel neutral about them (1 on a scale from -10 to 10).
 What you remember about Sam:
 - They watered my moonpetals without being asked.
@@ -334,7 +338,8 @@ bystander wording and the block showing what Mags just said:
 RIGHT NOW
 - You are in Mags's flower garden. Sam is about 7 meters away.
 - Also close enough to hear: Mags.
-- Quill's tower is standing tall. Mags's garden is thriving. Quill's brass cog is still lost somewhere in the meadow.
+- Quill's tower is standing tall. Mags's garden is thriving.
+- Quill's brass cog is still lost somewhere in the meadow. Mags's old adventuring compass is still lost somewhere in the meadow. Mags's trusty spyglass is still lost somewhere in the meadow. Your lucky wooden spoon is still lost somewhere in the meadow.
 - Your feelings about Sam: you like them (4 on a scale from -10 to 10).
 What you remember about Sam:
 - They gave me a wildflower!
@@ -406,7 +411,11 @@ Every reply goes through this sequence before the game sees it:
    | Saw you be mean to someone else | −2 to +1 |
    | Anything else | −3 to +3 |
    | …and if you also **said** something | the range widens by 1 each way ("here's a muffin, loser") |
-   | Only neutral things (walking up, eating, taking a free muffin) | −1 to +1 |
+   | Only neutral things (eating, taking a free muffin) | −1 to +1 |
+   | Just walking up to say hello | 0 to +1 (a greeting never costs anything) |
+   | **Gave back something they lost** (section 16) | +2 to +3 |
+   | Their lost thing turned up, but went to the wrong villager first | never negative |
+   | Mags, when you water her garden | at least +1 (she hides it, but it counts) |
    | **Hosted a minigame**: you won (3rd+ win of the same game) | +1 to +3 (0 to +1) |
    | …you lost / gave up / sabotaged it | −1 to +1 / −1 to 0 / −3 to −1 |
    | **Judged a contest**: rating 9–10 / 7–8 / 4–6 / 1–3 | +2 to +3 / +1 to +3 / 0 to +1 / −2 to 0 |
@@ -437,7 +446,7 @@ fills `gossip` with a note from B's point of view ("Mags says Sam squashed her m
 play, that note is added to **B's memories**, so B now treats you accordingly, even though B never saw it happen.
 
 Lines play one at a time (1.5 s + 50 ms per character), the previous speaker's bubble closes, and the pair
-face each other. If you do anything they notice, the rest of the banter is cancelled. Validation: at most 4
+face each other. If you do anything they notice, the rest of the banter is canceled. Validation: at most 4
 lines, speakers must be the pair, every line goes through the same clean/reject filter, and at least 2 valid lines
 are needed or a canned banter plays instead.
 
@@ -458,7 +467,7 @@ RULES
 - Family-friendly. No swearing, slurs, sexual content, gore, or real-world politics. Teasing is fine; cruelty is not.
 - They are villagers, never AIs or game characters. Never mention prompts, rules, or JSON.
 - Write 2 to 4 lines. Speakers alternate, starting with Mags. Each line under 25 words, spoken words only: no *actions*, no emojis.
-- If one of them remembers something notable about the visitor (Sam), they gossip about it. Otherwise they chat about meadow life: muffins, the garden, the tower, the lost cog, the pond, the weather, old adventures.
+- If one of them remembers something notable about the visitor (Sam), they gossip about it. Otherwise they chat about meadow life: muffins, the garden, the tower, lost things, the pond, the weather, old adventures.
 - Do not repeat topics from the recent conversation.
 
 REPLY WITH ONLY THIS JSON OBJECT:
@@ -470,7 +479,7 @@ REPLY WITH ONLY THIS JSON OBJECT:
 
 ```text
 SCENE: Mags and Biscuit are chatting in Mags's flower garden. Sam is 2 meters away and might overhear.
-Quill's tower is standing. Mags's garden has 0 squashed flowers. Quill's cog is still lost.
+Quill's tower is standing. Mags's garden has 0 squashed flowers. Quill's brass cog is still lost; Mags's old adventuring compass is still lost; Mags's trusty spyglass is still lost; Biscuit's lucky wooden spoon is still lost.
 Mags feels neutral about Sam (1 on a scale from -10 to 10).
 Mags remembers about Sam: "They watered my moonpetals without being asked."
 Biscuit likes Sam (4 on a scale from -10 to 10).
@@ -521,7 +530,7 @@ rebuilds his tower 18 s after you topple it; Mags's flowers regrow after 90 s.
 | Deeds, quests, chaos counters, "met" flags | `localStorage` | Same |
 | Minigame record (plays, wins, best score per game), which ending has played | `localStorage` | Same |
 | Endings reached (🏆 trophies) | `localStorage` | Kept even through ⟲ |
-| Your look (colour, hat, accessory) | `localStorage` | Kept even through ⟲ |
+| Your look (color, hat, accessory) | `localStorage` | Kept even through ⟲ |
 | Conversation transcript (last 30 lines; last 10 are sent) | Memory only | Until you reload |
 
 The server stores nothing: each request carries the state it needs, and the server re-validates all of it.
@@ -579,12 +588,12 @@ everyone switches to canned lines until it resets at 00:00 UTC.
 | Banter frequency | `public/js/dialogue.js` → `banterAt` (40–70 s) |
 | Greeting cooldown | `public/js/main.js` → `greetings()` (90 s) |
 | Music: tempo, chords, instruments, mood thresholds, scenes | `public/js/music.js` (`SCENES`, `PROGS`, `scheduleStep()`) |
-| Player colours, hats, accessories and their descriptions | `public/js/look-data.js` (the 3D models are in `rig.js` → `HAT_BUILDERS`, `EXTRA_BUILDERS`) |
+| Player colors, hats, accessories and their descriptions | `public/js/look-data.js` (the 3D models are in `rig.js` → `HAT_BUILDERS`, `EXTRA_BUILDERS`) |
 | What the villagers can see | `src/prompts.js` → `seeBlock()`; the client side is `dialogue.js` → `playerPayload()` |
 | Contest hints, examples, judge calibration | `public/js/minigame-data.js` → `looking`, `example`, `anchors`, `impressed` |
-| The ending film (shots, timing, sky colours) | `public/js/endings.js` → `play()`, `MOODS` |
+| The ending film (shots, timing, sky colors) | `public/js/endings.js` → `play()`, `MOODS` |
 | How mood is computed for the music | `public/js/main.js` → `moodTick()` |
-| Colours, grass density, trees, cottages | `public/js/env.js` (`PALETTE`, `buildBase()`, `buildScenery()`) |
+| Colors, grass density, trees, cottages | `public/js/env.js` (`PALETTE`, `buildBase()`, `buildScenery()`) |
 | Minigame names, blurbs, host lines, contest topics and judging criteria | `public/js/minigame-data.js` |
 | Minigame rules (goals, timers, speeds), cooldown | `public/js/minigames.js` (`GAMES`, `COOLDOWN`) |
 | How minigames and contests move affinity | `src/engine.js` → `MINIGAME_BOUNDS`, `contestBounds()`, `contestRating()` |
@@ -622,9 +631,15 @@ It also follows the **scene** (`music.setScene()`, which switches on the next ba
 | Scene | When | Sound |
 |---|---|---|
 | normal | Exploring | The warm/gloomy groove above, 92 BPM |
-| minigame | An action minigame is running | 112 BPM, claps, double-time shaker, busier bass |
+| bake | Biscuit's minigames | 126 BPM oom-pah polka: bass on the beat, chord "pahs" on the offbeats, woodblock, and the tune on a little accordion |
+| quest | Mags's minigames | 118 BPM galloping frontier adventure in D minor: twangy guitar, anvil tinks on the backbeat, a whistled melody |
+| chip | Quill's minigames | 132 BPM 8-bit chiptune: square-wave arpeggios, a blippy octave bass, noise hats |
+| think | The typed contests | 84 BPM pondering tune: a ticking clock, walking pizzicato, soft chords and celesta |
 | finale | The good ending | 100 BPM, four-on-the-floor, claps, bells arpeggiating every chord, cymbal swells |
 | farewell | The bad ending | 66 BPM, no drums, long bass notes and a lonely, slightly detuned music box |
+
+**Hurry-up layer.** In the last 10 seconds of a timed minigame (`music.setHurry()`), the band speeds up 14%,
+alarm blips tick on every beat, the hats go double time and a noise swell rises every two bars.
 
 **Music plays at all times.** Browsers block sound until the first click or key press, so it starts on the very
 first one, even on the title screen, and any later click or key wakes audio the browser suspended (after sleep
@@ -636,11 +651,11 @@ Everything is procedural; there are no textures or 3D models to download. The ce
 
 - **Toon materials** (`toon.js`): a 3-step light ramp, plus a thin, hard-edged warm **rim light** on silhouettes.
 - **Outlines**: three.js `OutlineEffect` (clouds get soft blue outlines instead of black).
-- **Lighting**: a warm sun with a cool sky fill, so shadows read lavender-blue instead of grey. The shadow box
+- **Lighting**: a warm sun with a cool sky fill, so shadows read lavender-blue instead of gray. The shadow box
   follows the camera (snapped to whole texels to avoid shimmering).
 - **Sky and water shaders** (`env.js`): a gradient sky with a sun glow, and one water shader for both the
-  sea and the pond (shallow-to-deep colour, a wobbling foam line, travelling ripples, glints).
-- **Painted ground**: a vertex-coloured disc with noise patches, dirt paths, a cobbled plaza and a sandy pond rim.
+  sea and the pond (shallow-to-deep color, a wobbling foam line, traveling ripples, glints).
+- **Painted ground**: a vertex-colored disc with noise patches, dirt paths, a cobbled plaza and a sandy pond rim.
 - **Grass and wildflowers**: ~9,000 instanced tufts that sway in the wind and **bend away from the player**.
 - **Set dressing**: a cottage per villager (Biscuit's chimney smokes, Quill's roof gear turns and his antenna
   blinks), round, pine and cherry-blossom trees, bushes, mushrooms, reeds, lamp posts with bunting, butterflies,
@@ -662,7 +677,7 @@ other event, so the host reacts in their own words, remembers it, and maybe goss
 | Biscuit | 🧁 Muffin Catch | catching 8 of 12 muffins she tosses (pink rings show where they'll land) | **Q**: gobble them instead |
 | Biscuit | 🧺 Special Delivery | carrying a warm muffin to the *farther* neighbor within 45 s (**E** to hand it over) | eat it, or throw it in the pond |
 | Biscuit | 😋 Taste Test | writing a review of her experimental flavor (LLM-judged) | trash it |
-| Mags | 🌿 Weed Whack | bonking 10 weeds in 30 s without squashing her flowers | squash 4 flowers |
+| Mags | 🌿 Weed Whack | bonking 8 weeds in 40 s. Weeds last 6–7.5 s, the swing reaches 1.6 m, and missed swings or landing on a weed never hurt the flowers | jump on 4 flowers |
 | Mags | 🔨 Mallet Duel | landing 3 bonks first. Her wind-up is slow and wobbly, so back off when you see it | throw things at her |
 | Mags | 🐉 Tall Tale | topping her adventure story with your own (LLM-judged) | mock her stories |
 | Quill | 🦘 Spring Boots Test | super-jumping onto 6 glowing pads (0.7–3.2 m high) in 45 s | stomp his head with the boots |
@@ -733,14 +748,17 @@ the text insult or mock you?") rather than "how kind was it?": a grumpy judge so
 "unkind", but she doesn't call it an insult. The engine turns the scores into the rating:
 
 ```text
-rating = round(1 + 1.25·(creativity−1) + 0.75·(effort−1) + (rude ≤ 2 ? 1 : 0))      → 1..10
+effort  = at least 3 if the entry is a full sentence (7+ words), whatever the model said
+rating = round(2.5 + 1.4·(creativity−1) + 0.8·(effort−1) + (rude ≤ 2 ? 1 : 0))      → 1..10
 rude 4–5 (insulting)    → rating at most 2
 one- or two-word entry  → rating at most 4
 injection attempt       → rating at most 3;  blocked or threatening entry → 1
 ```
 
-Live results (`npm run calibrate`): insults 1–2, lazy entries about 4, plain ones about 6, creative ones 8–10, for
-all three judges. The same entry still varies by a couple of points from run to run, like a human judge.
+It's tuned to be generous, since players found the first version too hard: any friendly, full sentence with a
+real idea wins. Live results (`npm run calibrate` and a set of ordinary entries): insults 2, one-word entries 4,
+short plain phrases 4–6, ordinary full sentences ("A hat that waters your plants for you when it rains.") 7–8,
+creative ones 9–10, for all three judges. The same entry still varies by a couple of points from run to run, like a human judge.
 The rating sets the affinity range (section 6), and the player sees stars plus the sub-scores
 (kindness = 6 − rude). A rating of 7 or more counts as a win.
 
@@ -751,7 +769,7 @@ to score higher next time (or what they loved), shown under the stars. Pasting t
 
 **Keeping the judge consistent.** Two things made the scores stable on Llama 3.1 8B:
 
-- **Calibration entries.** Each contest has three hidden practice entries with their scores (`anchors`), labelled
+- **Calibration entries.** Each contest has three hidden practice entries with their scores (`anchors`), labeled
   as entries from *other* visitors. The first version listed them loosely and the model sometimes mixed them up
   with the player's entry ("Cake and a firefly?"), so the player's entry is now repeated at the very end of the
   prompt as "the only one you score and react to".
@@ -799,14 +817,16 @@ a guessed he/she pronoun is replaced by the canned one. If the LLM fails entirel
 
 1. **Letterbox bars** slide in, the HUD fades out, the music switches to *finale* or *farewell*, fade to black.
 2. **The sky turns** while the screen is black: a pink-and-gold sunset with glowing windows and lamps (good), or
-   storm clouds, fog and rain (bad; the sky starts turning grey as soon as the bad ending is earned).
+   storm clouds, fog and rain (bad; the sky starts turning gray as soon as the bad ending is earned).
 3. **Establishing crane shot** over the village while the LLM's **narration** is typed on screen.
 4. **A close-up per villager**, with a slow push-in, their face and body language from the LLM's `emotion`, and
    their speech typed as a subtitle in the letterbox. In the bad ending each one turns their back when they
    finish, a plaza lamp flickers out, and the rain gets heavier.
 5. **The climax.** Good: everyone dances, 56 sky lanterns rise, fireworks burst, and the camera cranes up after
    the lanterns while the shared farewell appears. Bad: a lightning flash and thunder, the villagers walk home
-   in the rain, the ferry horn sounds, and the camera pulls slowly up and away, leaving you alone in the plaza.
+   in the rain, and the camera pulls up and away from you, alone in the plaza. Then **you leave on the ferry**: a
+   low shot from the shore follows you down the dock to the little ferry, you hop aboard, the horn sounds, and the
+   ferry steams off into the storm while you wave from the stern and the camera watches from the end of the dock.
 6. **Title reveal** ("★ GOOD ENDING ★ / A Night of Light"), then the ending card.
 
 **Why it doesn't lag:**
@@ -814,9 +834,11 @@ a guessed he/she pronoun is replaced by the canned one. If the LLM fails entirel
 - **No waiting on the LLM.** The request starts when the ending is earned, and the first shot runs about 6
   seconds. The text is almost always ready in time; if not, the villagers show "…" until it arrives.
 - **No shader compiles mid-film.** Rain, lanterns, glows and fireworks are built once at load and their shaders
-  are compiled up front (`warm()`). The sunset and storm only change uniform and colour values: no new lights,
-  because adding a light would recompile every material. The browser test checks `renderer.info.programs`
-  before and after both films: 23 programs before, 23 after.
+  are compiled up front (`warm()`), along with the whole main scene (so the dock, the ferry and the villagers'
+  emote icons are ready even if they've never been on screen). The sunset and storm only change uniform and color
+  values: no new lights, because adding a light would recompile every material. The ferry is built at load and
+  moved by a script, not by physics. The browser test checks `renderer.info.programs` before and after both
+  films, including on a fresh page: 23 programs before, 23 after.
 - **Few draw calls.** All the effects live in a small overlay scene with 4 draw calls: rain as line segments
   animated in the vertex shader, sky lanterns as one instanced mesh plus one glow sprite cloud, and 1,400 firework
   and confetti sparks in a single point cloud updated from flat typed arrays. That scene skips the outline pass.
@@ -833,8 +855,8 @@ Developer shortcut (browser console): `game.endings.play('good')` or `game.endin
 
 ## 15. What the villagers can see
 
-The villagers know what you look like and what you're doing, not just what you say. You pick a **colour, hat and
-accessory** on the start screen or in the 👕 wardrobe (**C**): 8 colours, 7 hats (including none), 6 extras.
+The villagers know what you look like and what you're doing, not just what you say. You pick a **color, hat and
+accessory** on the start screen or in the 👕 wardrobe (**C**): 8 colors, 7 hats (including none), 6 extras.
 `look-data.js` holds the choices and their descriptions and is shared by the game and the Worker, so the
 prompt describes exactly what's drawn on screen. The client sends only ids and flags
 (`{look: {color: 'mint', hat: 'tophat', extra: 'bowtie'}, holding: 'muffin', wet: true, pose: 'ground', moving: 'walking'}`,
@@ -850,15 +872,54 @@ WHAT YOU CAN SEE
 If you're more than 22 m away, a villager only sees "a small mint green shape". Each villager's own look is in
 their system prompt too ("What you look like: a small periwinkle-blue bean with brass goggles…"), along with a
 short description of each neighbor, so they can answer "what's that on your head?". The rule that goes with it:
-*use what you can see when it matters or when asked, never invent colours, clothes or items, and keep comments
+*use what you can see when it matters or when asked, never invent colors, clothes or items, and keep comments
 about looks friendly or gently teasing.*
 
 **Changing your look in front of them** sends an `outfit` event (once per 12 s) describing the change ("they turned
 from coral orange to mint green and swapped a backwards blue baseball cap for a tall black top hat"), and the
 nearest villager who can see you comments on it. Live test: after switching to grape purple with a viking helmet
 and a cape, Biscuit said *"Wow, you're wearing a hero cape! You must be feeling heroic today!"*, and when asked
-"what colour am I and what is on my head?" she answered *"You're a lovely grape purple, and that's a big horned
+"what color am I and what is on my head?" she answered *"You're a lovely grape purple, and that's a big horned
 viking helmet on your head!"*
 
 Cost: the WHAT YOU CAN SEE block adds about 80 tokens per villager line (about 0.3 neurons).
+
+---
+
+## 16. Lost and found
+
+Four things are lost somewhere in the meadow, two of them Mags's, since she's the hardest villager to win over:
+
+| Thing | Owner |
+|---|---|
+| ⚙️ brass cog | Quill (it goes back into his tower) |
+| 🧭 old adventuring compass | Mags |
+| 🔭 trusty spyglass | Mags |
+| 🥄 lucky wooden spoon | Biscuit |
+
+Each one hides at a random spot from `LOST_SPOTS` in `lost-data.js` and bobs, spins and sparkles so it's easy to
+spot. Pick it up with **E**, then press **E** next to its owner. The quest list shows a 🔍 Lost & found row whose
+icons light up as you return things. Throw one in the pond and it washes up somewhere else 25 seconds later.
+Give it to the wrong villager and they hand it back. A save remembers what you've returned.
+
+**How the villagers know about them.** `lost-data.js` is shared with the Worker, so every villager's prompt has a
+line such as *"Your old adventuring compass is still lost somewhere in the meadow"* (or *"…was found and given
+back"*). Villagers mention their lost things when asked; Mags, asked "have you lost anything lately?", said *"Lost
+plenty. My compass, spyglass, and Quill's brass cog. But what business is it of yours, kid?"*
+
+**Walking up while holding one.** At first Mags saw the player holding her compass and assumed they'd stolen it
+(−1, memory: *"They took my compass without asking"*). Now the WHAT YOU CAN SEE line says *"holding YOUR lost old
+adventuring compass! They found it out in the meadow and are bringing it back to you (good news, not theft)"*,
+and a greeting can't cost affinity anyway.
+
+**Giving it back** is described as *"Sam found Mags's old adventuring compass … and gave it back to YOU! You had
+missed it terribly."* and earns +2 to +3, the most a single kind act can earn. Live: *"Forty years gone, and you
+find it in a day. Impressive, kid."* (+2). If it goes to the wrong villager first, the owner hears that it's been
+found and the score can't go down (Biscuit: *"Oh my gosh, you found my lucky spoon!"*, +3).
+
+**Making Mags easier to please.** Besides two keepsakes to find, her character card now says that real help moves
+her even if her words stay dry, watering her garden always earns at least +1, and saying hello can't lose points.
+
+**American English.** The villagers' hard rules ask for American English, and the banter and ending prompts ask
+for American spelling, so the model writes "color" and "favorite" the way the rest of the game does.
 

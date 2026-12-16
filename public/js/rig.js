@@ -41,7 +41,7 @@ export function buildRig(kind, playerLook) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  const own = kind === 'player' ? { unique: true } : {}; // the wardrobe recolours these, so the player's are not shared
+  const own = kind === 'player' ? { unique: true } : {}; // the wardrobe recolors these, so the player's are not shared
   const skin = toon(look.body, own);
   const torso = mesh(new THREE.CapsuleGeometry(0.42, 0.5, 6, 18), skin);
   torso.position.y = 0.74;

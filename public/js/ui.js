@@ -1,5 +1,7 @@
 // DOM overlay: speech bubbles, chat log, relationship meters, quests, LLM status, dev panel.
 import * as THREE from 'three';
+import { LOST, LOST_IDS } from './lost-data.js';
+const NAMES_UI = { biscuit: 'Biscuit', mags: 'Mags', quill: 'Quill' };
 import { state, karmaTitle, NPC_IDS } from './state.js';
 import { babble } from './audio.js';
 import { VOICES, EMOJI } from './rig.js';
@@ -155,7 +157,7 @@ export class UI {
       '<div class="q-title">Things to do</div><ul>' +
       item(q.muffin, "Share one of Biscuit's muffins") +
       item(q.garden, "Water Mags's garden") +
-      item(q.cog, "Find Quill's lost cog") +
+      '<li class="lost' + (LOST_IDS.every((id) => q[id]) ? ' done' : '') + '" title="Lost things hidden around the meadow: find them (they sparkle) and give them back with E">🔍 Lost &amp; found: ' + LOST_IDS.map((id) => '<span class="' + (q[id] ? 'got' : '') + '" title="' + esc(LOST[id].short) + ' (' + NAMES_UI[LOST[id].owner] + ')">' + LOST[id].icon + '</span>').join('') + ' ' + LOST_IDS.filter((id) => q[id]).length + '/' + LOST_IDS.length + '</li>' +
       '</ul><div class="q-title evil">...or cause trouble</div><div class="chaos">🔨 ' + c.bonks + ' bonks · 🌷 ' + c.flowers + ' squashed · 🧱 ' + c.towers + ' toppled</div>' +
       '<div class="q-title">Minigames</div><div class="chaos">Press <b>G</b> next to a villager · 🏆 ' + wins + ' won</div>' +
       '<div class="q-title">Endings</div><div class="endings"><span class="' + (p.good === 3 ? 'lit' : '') + '">💖 ' + p.good + '/3 adore you</span><span class="' + (p.bad === 3 ? 'lit' : '') + '">💔 ' + p.bad + '/3 upset</span></div>';

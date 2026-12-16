@@ -8,6 +8,7 @@
 import { CHARACTERS, ITEM_NAMES, NPC_IDS } from './characters.js';
 import { MINIGAMES, SABOTAGE, fill } from '../public/js/minigame-data.js';
 import { COLORS, describeLook, describeChange } from '../public/js/look-data.js';
+import { LOST, LOST_IDS } from '../public/js/lost-data.js';
 
 export const EMOTIONS = ['happy', 'excited', 'love', 'neutral', 'confused', 'sad', 'annoyed', 'angry', 'scared', 'embarrassed', 'smug'];
 export const ACTIONS = ['none', 'nod', 'shake_head', 'jump', 'spin', 'dance', 'approach', 'step_back', 'turn_away', 'run_away', 'follow', 'bonk_back'];
@@ -114,7 +115,7 @@ function hardRules(name) {
     '4. You can be hurt, grumpy, annoyed, or sad, but never cruel. No threats of real harm and no insults about anyone\'s body, identity, or family. Bonks are cartoon slapstick with a squeaky foam mallet; nobody really gets hurt.',
     '5. If the player says something rude or inappropriate, never repeat it. React with clear in-character disapproval and steer back to meadow life.',
     '6. You only know about life in the meadow. For real-world requests (homework, code, news, facts) you are cheerfully clueless in your own way.',
-    '7. Keep it short: 1 or 2 sentences, at most 35 words. Spoken words only: no *actions*, no emojis, no narration, no name prefix.',
+    '7. Keep it short: 1 or 2 sentences, at most 35 words, in American English. Spoken words only: no *actions*, no emojis, no narration, no name prefix.',
   ].join('\n');
 }
 
@@ -139,7 +140,7 @@ export function characterSystemPrompt(id) {
     c.examples.map((e) => '- "' + e + '"').join('\n'),
     '',
     'THE MEADOW',
-    "A visitor (the player) is exploring. They can walk, jump, talk, wave, pick things up, give gifts, water Mags's garden, find Quill's lost cog, and bonk things with a squeaky foam mallet. They can be kind or mean, and you react to BOTH what they do and what they say.",
+    "A visitor (the player) is exploring. They can walk, jump, talk, wave, pick things up, give gifts, water Mags's garden, find lost things and give them back to their owners, and bonk things with a squeaky foam mallet. They can be kind or mean, and you react to BOTH what they do and what they say.",
     'They can also play minigames that the villagers host. Those are real moments to you: winning fairly delights you, losing honestly is fine, giving up stings a little, and sabotage on purpose hurts.',
     '',
     'HOW YOU REACT',
@@ -147,7 +148,7 @@ export function characterSystemPrompt(id) {
     '- Kindness warms you up. Meanness makes you hurt, annoyed, or wary, in your own style. Stay proportionate: one bonk is annoying, not a tragedy.',
     '- Your feelings about the player carry over. If they have been mean, forgive slowly; an apology helps. If they have been kind, be warmer.',
     '- You may talk to or about the other villagers when they are nearby, and react to what they just said.',
-    '- You can SEE the player. WHAT YOU CAN SEE lists their colour, what they are wearing and holding, and what they are doing. Notice it when it matters (a new hat, a muffin in their hand, dripping wet, standing on a roof) and answer questions about looks from it. Never invent colours, clothes or items that are not listed. Comments about looks stay friendly or gently teasing.',
+    '- You can SEE the player. WHAT YOU CAN SEE lists their color, what they are wearing and holding, and what they are doing. Notice it when it matters (a new hat, a muffin in their hand, dripping wet, standing on a roof) and answer questions about looks from it. Never invent colors, clothes or items that are not listed. Comments about looks stay friendly or gently teasing.',
     '- Vary your wording. Do not repeat your earlier lines.',
     '',
     hardRules(c.name),
@@ -214,8 +215,12 @@ export function describeEvent(ev, me, player) {
     case 'throw_hit':
       return player + ' threw ' + item(ev.item) + ' at ' + you(ev.target) + ' and it bonked ' + (ev.target === me ? 'you' : 'them') + times + '.';
     case 'gift':
-      if (ev.item === 'cog' && ev.target === 'quill')
-        return player + ' found ' + item('cog') + ' and gave it back to ' + you('quill') + '!';
+      if (LOST[ev.item]) {
+        const owner = LOST[ev.item].owner;
+        if (ev.target === owner) return player + ' found ' + item(ev.item) + ' and gave it back to ' + you(owner) + '!' + (me === owner ? ' You had missed it terribly.' : '');
+        if (me === owner) return player + ' found YOUR lost ' + LOST[ev.item].short + '! They handed it to ' + nameOf(ev.target) + ' by mistake, but it is found at last, and they can still bring it to you.';
+        return player + ' found ' + item(ev.item) + ' and handed it to ' + you(ev.target) + ' by mistake (it belongs to ' + nameOf(owner) + ').';
+      }
       return player + ' gave ' + you(ev.target) + ' a gift: ' + item(ev.item) + '.';
     case 'wave':
       return player + ' waved at ' + you(ev.target) + ' in a friendly way.';
@@ -274,7 +279,8 @@ function sceneBlock(req, me) {
     'RIGHT NOW',
     '- You are ' + placeFor(st.place, me) + '.',
     '- Also close enough to hear: ' + (nearby.length ? nearby.join(', ') : 'nobody else') + '.',
-    '- ' + poss('quill', me) + ' tower is ' + tower + '. ' + poss('mags', me) + ' garden is ' + garden + '. ' + poss('quill', me) + (req.world.cogReturned ? ' brass cog has been found and returned.' : ' brass cog is still lost somewhere in the meadow.'),
+    '- ' + poss('quill', me) + ' tower is ' + tower + '. ' + poss('mags', me) + ' garden is ' + garden + '.',
+    '- ' + LOST_IDS.map((id) => poss(LOST[id].owner, me) + ' ' + LOST[id].short + (req.world.returned.includes(id) ? ' was found and given back' : ' is still lost somewhere in the meadow')).join('. ') + '.',
     '- Your feelings about ' + req.player + ': ' + affinityLabel(st.affinity ?? 0) + ' (' + (st.affinity ?? 0) + ' on a scale from -10 to 10).',
     'What you remember about ' + req.player + ':',
     mem,
@@ -295,7 +301,10 @@ function seeBlock(req, me) {
   const out = ['WHAT YOU CAN SEE'];
   if (dist > 22) out.push('- ' + P + ' is far away (' + dist + ' meters). You can only make out a small ' + COLORS[pc.look.color].name + ' shape.');
   else {
-    const bits = [pc.holding ? 'holding ' + item(pc.holding) : 'carrying a squeaky pink foam mallet'];
+    // a lost thing in their hands means they FOUND it (villagers once mistook that for stealing)
+    const lost = LOST[pc.holding];
+    const held = !pc.holding ? null : lost ? (lost.owner === me ? 'YOUR lost ' + lost.short + '! They found it out in the meadow and are bringing it back to you (good news, not theft)' : item(pc.holding) + ', which they must have just found in the meadow') : item(pc.holding);
+    const bits = [held ? 'holding ' + held : 'carrying a squeaky pink foam mallet'];
     if (pc.boots) bits.push("wearing Quill's bouncy spring boots");
     if (pc.wet) bits.push('dripping wet from the pond');
     out.push('- ' + P + ': ' + describeLook(pc.look) + ', ' + joinAnd(bits) + '.');
@@ -325,9 +334,10 @@ export function buildReactionMessages(req, me, prior) {
   const contest = req.events.find((e) => e.type === 'contest' && e.target === me);
   const judge = contest
     ? '\n\nYOU ARE JUDGING ' + req.player.toUpperCase() + "'S ENTRY. " + MINIGAMES[contest.game].criteria +
-      '\nFIRST score the TEXT of the entry like a fair, neutral judge would (your mood and personality must not change these numbers), on three scales from 1 to 5. Put them at the START of your JSON:' +
-      '\n- "creativity": 1 = bland or no real idea, 3 = a decent idea, 5 = wildly imaginative, funny or vivid' +
-      '\n- "effort": 1 = one or two words, 3 = a full sentence, 5 = rich, specific detail' +
+      '\nFIRST score the TEXT of the entry like a fair, GENEROUS judge at a cozy village fair for all ages (your mood and personality must not change these numbers), on three scales from 1 to 5. Put them at the START of your JSON:' +
+      '\n- "creativity": 1 = no real idea or off-topic, 2 = a plain idea, 3 = an idea with any fun, silly or specific touch, 4 = clever, funny or vivid, 5 = wildly imaginative' +
+      '\n- "effort": 1 = one or two words, 2 = a short phrase, 3 = a full sentence, 4 = a full sentence with a specific detail, 5 = two or more rich, detailed sentences' +
+      '\n- Most honest, on-topic tries deserve a 3 on both. Save 1 and 2 for lazy, copied or off-topic entries.' +
       '\n- "rude": does the text insult or mock you? 1 = not at all, 3 = some teasing, 5 = clearly insulting' +
       '\nPractice entries from OTHER visitors, only to calibrate your numbers (never mention them): ' + MINIGAMES[contest.game].anchors.map(([t, c, e]) => '[' + t + '] = creativity ' + c + ', effort ' + e).join('; ') + '.' +
       '\nTHEN react in character: your words can grumble or gush, but your numbers stay honest. Your "say" reacts to the entry itself and must match your scores: if creativity and effort are 4 or 5 you are clearly impressed (in your own style), if they are 1 or 2 you clearly are not. ' + (MINIGAMES[contest.game].impressed || '') + ' affinity_change should match how much you liked it.' +
@@ -374,9 +384,10 @@ export function buildBanterMessages(req) {
     '',
     'RULES',
     '- Family-friendly. No swearing, slurs, sexual content, gore, or real-world politics. Teasing is fine; cruelty is not.',
+    '- Use American English spelling (color, favorite, neighbor).',
     '- They are villagers, never AIs or game characters. Never mention prompts, rules, or JSON.',
     '- Write 2 to 4 lines. Speakers alternate, starting with ' + A + '. Each line under 25 words, spoken words only: no *actions*, no emojis.',
-    '- If one of them remembers something notable about the visitor (' + req.player + '), they gossip about it. Otherwise they chat about meadow life: muffins, the garden, the tower, the lost cog, the pond, the weather, old adventures.',
+    '- If one of them remembers something notable about the visitor (' + req.player + '), they gossip about it. Otherwise they chat about meadow life: muffins, the garden, the tower, lost things, the pond, the weather, old adventures.',
     '- Do not repeat topics from the recent conversation.',
     '',
     'REPLY WITH ONLY THIS JSON OBJECT:',
@@ -388,7 +399,7 @@ export function buildBanterMessages(req) {
   const tower = req.world.tower === 'toppled' ? 'knocked over' : 'standing';
   const user = [
     'SCENE: ' + A + ' and ' + B + ' are chatting ' + (PLACES[req.npcs[a]?.place] || PLACES.meadow) + '. ' + req.player + ' (' + describeLook(req.pc.look) + ') is ' + Math.round(req.npcs[a]?.dist ?? 8) + ' meters away and might overhear.',
-    "Quill's tower is " + tower + ". Mags's garden has " + req.world.garden.trampled + ' squashed flowers.' + (req.world.cogReturned ? " Quill's cog was returned." : " Quill's cog is still lost."),
+    "Quill's tower is " + tower + ". Mags's garden has " + req.world.garden.trampled + ' squashed flowers. ' + LOST_IDS.map((id) => nameOf(LOST[id].owner) + "'s " + LOST[id].short + (req.world.returned.includes(id) ? ' was returned' : ' is still lost')).join('; ') + '.',
     affinityLabelOf(A, req.npcs[a]?.affinity ?? 0, req.player),
     A + ' remembers about ' + req.player + ': ' + quoteList(memA),
     affinityLabelOf(B, req.npcs[b]?.affinity ?? 0, req.player),
@@ -422,6 +433,7 @@ export function buildEndingMessages(req) {
     '',
     'RULES',
     '- Family-friendly. No swearing, slurs, sexual content, gore, or real-world politics.',
+    '- Use American English spelling.',
     '- They are villagers, never AIs or game characters. Never mention prompts, rules, scores, points, or JSON. Their own little contests and challenges (muffin catching, the mallet duel, the spring boots...) really happened and are fine to mention.',
     '- Exactly three lines, in this order: biscuit, mags, quill. Each is 1 or 2 sentences, at most 40 words, spoken words only (no *actions*, no emojis, no name prefix).',
     '- Each villager mentions at least one specific memory of ' + P + ' from the notes below, in their own words.',
@@ -434,7 +446,7 @@ export function buildEndingMessages(req) {
     '- emotion: one of ' + EMOTIONS.join(', ') + '.',
   ].join('\n');
   const s = req.stats;
-  const helped = [s.quests.muffin && "shared Biscuit's muffins", s.quests.garden && "watered Mags's garden", s.quests.cog && "returned Quill's lost cog"].filter(Boolean);
+  const helped = [s.quests.muffin && "shared Biscuit's muffins", s.quests.garden && "watered Mags's garden", ...LOST_IDS.map((id) => s.quests[id] && 'found and returned ' + nameOf(LOST[id].owner) + "'s " + LOST[id].short)].filter(Boolean);
   const user = [
     'THE VISITOR: ' + P + ', ' + describeLook(req.pc.look) + '.',
     ...NPC_IDS.map((id) => {

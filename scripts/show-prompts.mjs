@@ -4,7 +4,7 @@ import { buildReactionMessages, buildBanterMessages } from '../src/prompts.js';
 import { normalizeReact, normalizeBanter, pickResponders } from '../src/engine.js';
 import { screenSpeech } from '../src/guardrails.js';
 
-// The moment: Sam bonked Mags twice, then immediately apologised. Biscuit is nearby, Quill is far away.
+// The moment: Sam bonked Mags twice, then immediately apologized. Biscuit is nearby, Quill is far away.
 const body = {
   player: { name: 'Sam' },
   events: [

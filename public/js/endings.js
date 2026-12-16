@@ -10,15 +10,16 @@
 // - the LLM request starts the moment the ending is earned (a few seconds before the film), and the
 //   establishing shot runs while it finishes, so you never wait on a spinner;
 // - every effect is built once at load and its shaders are compiled up front (warm()), so nothing
-//   compiles mid-film; the time of day changes uniforms and colours only (no new lights);
+//   compiles mid-film; the time of day changes uniforms and colors only (no new lights);
 // - rain, lanterns, glows and fireworks are 4 draw calls in a small overlay scene, animated on the
 //   GPU or in flat typed arrays (no per-particle objects).
 import * as THREE from 'three';
 import { state, saveState, resetState, NPC_IDS } from './state.js';
 import { ENDING_RULES, MINIGAMES } from './minigame-data.js';
 import { sfx, babble } from './audio.js';
-import { VOICES } from './rig.js';
 import { MOOD_REFS } from './env.js';
+import { VOICES, animateRig } from './rig.js';
+import { DOCK_START, DOCK_END } from './ferry.js';
 
 const NAMES = { biscuit: 'Biscuit', mags: 'Mags', quill: 'Quill' };
 const SPOTS = { biscuit: [-2.4, 4.9], mags: [0, 4.3], quill: [2.4, 4.9] };
@@ -51,7 +52,7 @@ const OFFLINE = {
   },
   bad: {
     title: 'The Evening Ferry',
-    narration: 'Grey clouds roll over the meadow, and somewhere past the hills the evening ferry sounds its horn.',
+    narration: 'Gray clouds roll over the meadow, and somewhere past the hills the evening ferry sounds its horn.',
     lines: [
       { speaker: 'biscuit', say: 'I really wanted us to be friends...', emotion: 'sad' },
       { speaker: 'mags', say: 'Ferry leaves at sundown, kid. Be on it.', emotion: 'annoyed' },
@@ -209,8 +210,12 @@ export class Endings {
     this.warmed = true;
     this.fx.fog = g.scene.fog;
     this.lanternMesh.count = 1;
+    // also the main scene, with an emote bubble showing: the dock, the ferry and the emote sprites may not
+    // have been on screen yet, and compiling them mid-film would stutter
+    g.npcList[0]?.rig.showEmote('happy', 0.01);
     try {
       g.renderer.compile(this.fx, g.camera);
+      g.renderer.compile(g.scene, g.camera);
     } catch {}
     this.lanternMesh.count = 0;
     const sky = MOOD_REFS.sky?.uniforms;
@@ -298,7 +303,7 @@ export class Endings {
     }
     this.updateMood(dt);
     if (!this.fxOn) return;
-    const t = (this.fxT = (this.fxT || 0) + dt); // small numbers keep the GPU's float maths smooth
+    const t = (this.fxT = (this.fxT || 0) + dt); // small numbers keep the GPU's float math smooth
     this.rainMat.uniforms.uTime.value = t;
     this.rainMat.uniforms.uCenter.value.copy(g.camera.position);
     if (this.rainTarget !== undefined) {
@@ -451,15 +456,17 @@ export class Endings {
 
   // ---------- the camera ----------
   // Glide from where the camera is (or 'from') to 'pos', looking from look0 to look.
-  shotTo({ from, pos, look0, look, dur }) {
+  // follow: an object the camera keeps looking at (look is then an offset from it)
+  shotTo({ from, pos, look0, look, dur, follow = null }) {
     const cam = this.game.camera;
-    this.shot = { p0: (from || cam.position).clone(), p1: pos.clone(), l0: (look0 || this.lookAt).clone(), l1: look.clone(), t: 0, dur };
+    this.shot = { p0: (from || cam.position).clone(), p1: pos.clone(), l0: (look0 || this.lookAt).clone(), l1: look.clone(), off: look.clone(), t: 0, dur, follow };
   }
 
   applyCamera(camera, cam, dt) {
     const s = this.shot;
     s.t += dt;
     const k = ease(Math.min(1, s.t / s.dur));
+    if (s.follow) s.l1.copy(s.follow.position).add(s.off);
     camera.position.lerpVectors(s.p0, s.p1, k);
     this.lookAt.lerpVectors(s.l0, s.l1, k);
     camera.lookAt(this.lookAt);
@@ -606,12 +613,13 @@ export class Endings {
       this.setMood('tempest', 2.5);
       const homes = { biscuit: v3(-13, 0, 2), mags: v3(13, 0, 2), quill: v3(2, 0, -14) };
       for (const n of g.npcList) Object.assign(n, { hostSpot: null, goal: homes[n.id], goalMode: 'walk', busyUntil: g.time + 999 });
-      this.shotTo({ from: v3(0, 2.2, 11.5), pos: v3(0, 21, 25), look0: v3(0, 1, 8.2), look: v3(0, 0, 7), dur: 11 });
-      setTimeout(() => this.playing && sfx.horn(), 3500);
+      this.shotTo({ from: v3(0, 2.2, 11.5), pos: v3(0, 10, 20), look0: v3(0, 1, 8.2), look: v3(0, 0.5, 6), dur: 7 });
       setTimeout(() => this.playing && this.dimLamp(3), 2200);
-      await sleep(1800);
+      await sleep(1500);
       await this.narrate(data.epilogue, 'epi');
-      await sleep(3600);
+      await sleep(2600);
+      this.narrEl.hidden = true;
+      await this.departByFerry();
     }
     this.narrEl.hidden = true;
 
@@ -622,6 +630,70 @@ export class Endings {
     await sleep(3400);
     this.titleEl.className = '';
     this.showCard(kind, data);
+  }
+
+  // The bad ending's last shot: the visitor walks down the dock, hops aboard the little ferry and sails
+  // off into the storm while the camera watches from the end of the dock. The player is moved by a
+  // script (player.script) instead of physics, since the dock is outside the walkable meadow.
+  async departByFerry() {
+    const g = this.game;
+    const P = g.player;
+    const rig = P.rig;
+    const F = g.world.ferry;
+    await this.fade(true, 700);
+    if (P.holding) g.items.drop(P);
+    F.openGate(true);
+    F.sea = 2.2;
+    const walk = { t: 0, dur: 6.4 };
+    rig.setFace?.('sad');
+    P.script = (dt, t) => {
+      walk.t += dt;
+      const k = Math.min(1, walk.t / walk.dur);
+      rig.root.position.lerpVectors(DOCK_START, DOCK_END, k);
+      rig.root.rotation.y = Math.PI; // down the dock, toward the sea
+      animateRig(rig, dt, t, k < 1 ? 0.42 : 0, true);
+    };
+    // a low shot from the shore, along the dock to the waiting ferry
+    this.shotTo({ from: v3(-5.2, 2.3, -26.8), pos: v3(-4.4, 2.5, -33.5), look0: v3(0, 0.9, -31), look: v3(1.2, 0.3, -41.5), dur: 7 });
+    await this.fade(false, 700);
+    await sleep(6500);
+    // hop aboard
+    const hop = { t: 0, from: DOCK_END.clone(), to: F.sternWorld() };
+    sfx.jump();
+    P.script = (dt, t) => {
+      hop.t += dt;
+      const k = Math.min(1, hop.t / 0.55);
+      rig.root.position.lerpVectors(hop.from, hop.to, k);
+      rig.root.position.y += Math.sin(k * Math.PI) * 0.9;
+      rig.root.rotation.y = Math.PI - k * Math.PI * 0.5;
+      animateRig(rig, dt, t, 0, k >= 1);
+    };
+    await sleep(650);
+    F.carry(rig.root);
+    P.script = (dt, t) => animateRig(rig, dt, t, 0, true);
+    rig.sqv = 4; // a little squash on landing
+    sfx.horn();
+    F.sail();
+    // the camera stays at the end of the dock and watches the ferry go, rising slowly
+    this.shotTo({ from: v3(-3.4, 2.6, -38.5), pos: v3(-2.4, 5.6, -33.8), look0: v3(2.6, 0.4, -43), look: v3(0, 0.7, 0), dur: 10, follow: F.boat });
+    setTimeout(() => this.playing && (rig.waveT = 2.4), 1500);
+    setTimeout(() => this.playing && (rig.waveT = 2.4), 4600);
+    setTimeout(() => this.playing && sfx.horn(), 6200);
+    await sleep(7200);
+  }
+
+  returnFromFerry() {
+    const g = this.game;
+    const P = g.player;
+    if (!P.script) return;
+    P.script = null;
+    g.scene.attach(P.rig.root);
+    P.rig.root.rotation.set(0, 0, 0);
+    P.rig.waveT = 0;
+    P.rig.setFace?.('neutral');
+    P.pos.set(PLAYER_SPOT[0], 0, PLAYER_SPOT[1]);
+    P.vel.set(0, 0, 0);
+    g.world.ferry.reset();
   }
 
   dimLamp(i) {
@@ -702,7 +774,8 @@ export class Endings {
       g.ui.renderRelations();
       g.ui.log('system', 'The villagers agree to give you one more chance. Make it count.');
     }
-    // back to a sunny day
+    // back to a sunny day (and back from the ferry, if you sailed)
+    this.returnFromFerry();
     this.setMood('day', 0.05);
     this.lampsOut = false;
     this.fxOn = false;

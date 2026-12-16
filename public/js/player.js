@@ -48,6 +48,7 @@ export class Player {
   }
 
   update(dt, t, input, camYaw, game) {
+    if (this.script) return this.script(dt, t); // a cutscene is moving the player (see endings.js)
     const fwd = new THREE.Vector3(-Math.sin(camYaw), 0, -Math.cos(camYaw));
     const right = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw));
     const wish = fwd.multiplyScalar(input.z).add(right.multiplyScalar(input.x));

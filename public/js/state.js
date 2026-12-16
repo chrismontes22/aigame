@@ -15,7 +15,7 @@ function fresh() {
     minigames: {}, // per game: { plays, wins, best }
     ending: null, // 'good' | 'bad' once that ending has played on this save
     endings: { good: 0, bad: 0 }, // endings reached, ever (kept when the save is reset)
-    look: { ...DEFAULT_LOOK }, // colour, hat, accessory (kept when the save is reset; see look-data.js)
+    look: { ...DEFAULT_LOOK }, // color, hat, accessory (kept when the save is reset; see look-data.js)
     settings: {}, // player preferences (kept when the save is reset)
   };
 }

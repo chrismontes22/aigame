@@ -7,6 +7,7 @@
 //  - Idle villagers near each other banter (and gossip about you) via /api/banter.
 //  - If the network or the model fails, canned lines keep the game going.
 import { state, addAffinity, remember, saveState } from './state.js';
+import { LOST_IDS } from './lost-data.js';
 
 const SPEECH_RANGE = 11;
 const SIGHT_RANGE = 15;
@@ -114,7 +115,7 @@ export class Dialogue {
 
   worldPayload() {
     const w = this.game.world;
-    return { tower: w.tower.standing ? 'standing' : 'toppled', garden: { trampled: w.garden.trampledCount() }, cogReturned: !!state.quests.cog };
+    return { tower: w.tower.standing ? 'standing' : 'toppled', garden: { trampled: w.garden.trampledCount() }, cogReturned: !!state.quests.cog, returned: LOST_IDS.filter((id) => state.quests[id]) };
   }
 
   async flush() {
